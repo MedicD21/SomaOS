@@ -6,7 +6,9 @@ import {
   docAckStepSchema,
   docNumberingStepSchema,
   documentPolicySchema,
+  formFieldsSchema,
   formPurposeStepSchema,
+  formRowsToFields,
   formSignatureStepSchema,
   formatDocNumber,
   nextDocNumber,
@@ -108,6 +110,20 @@ describe('custody policy', () => {
     expect(custodyPolicySchema.safeParse(ok).success).toBe(true);
     expect(custodyPolicySchema.safeParse({ ...ok, counts: { frequency: 'hourly', locationKinds: [] } }).success).toBe(false);
     expect(custodyPolicySchema.safeParse({ ...ok, counts: { frequency: 'daily', locationKinds: ['garage'] } }).success).toBe(false);
+  });
+});
+
+describe('form rows', () => {
+  it('turns rows and logic into fields that pass the form field schema', () => {
+    const fields = formRowsToFields(
+      [
+        { label: 'Injured?', type: 'boolean', required: true, options: '' },
+        { label: 'Body part', type: 'select', required: false, options: 'Arm\nleg|Leg' },
+      ],
+      { body_part: { field: 'injured', equals: 'true' } },
+    );
+    expect(fields[1]).toMatchObject({ key: 'body_part', options: [{ value: 'arm', label: 'Arm' }, { value: 'leg', label: 'Leg' }], show_if: { field: 'injured', equals: true } });
+    expect(formFieldsSchema.safeParse(fields).success).toBe(true);
   });
 });
 

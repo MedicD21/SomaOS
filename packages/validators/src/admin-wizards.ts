@@ -3,6 +3,8 @@ import { isPermission } from '@soma/auth';
 import { keySchema, labelSchema } from './common';
 import { CS_LOCATION_KINDS } from './custody';
 import { DOCUMENT_KINDS } from './document';
+import type { FormField, FormFieldType } from './form';
+import { keyFromLabel } from './people';
 
 /**
  * Step schemas for the documents, forms, custody and roles wizards, and the module policies they
@@ -226,3 +228,37 @@ export const roleBasicsStepSchema = z.object({
 export const rolePermissionsStepSchema = z.object({
   permissions: z.array(z.string().refine(isPermission, 'Unknown permission')).min(1, 'Choose at least one thing this role can do'),
 });
+
+// Form builder rows ---------------------------------------------------------------------------
+
+/** One field as the new-form wizard holds it: options as text, one per line ("value|Label" or just "Label"). */
+export type FormRow = { key?: string; label: string; type: FormFieldType; required: boolean; options: string };
+/** Conditional logic per field key: show it only when an earlier field equals a value. */
+export type FormLogic = Record<string, { field: string; equals: string }>;
+
+export function formOptionsFromText(text: string): { value: string; label: string }[] {
+  return text.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+    const [a, b] = l.includes('|') ? l.split('|', 2) : [keyFromLabel(l) || l, l];
+    return { value: (a ?? '').trim(), label: (b ?? a ?? '').trim() };
+  });
+}
+
+/** Wizard rows plus logic → the field list `app.save_form_definition` takes (validate with formFieldsSchema). */
+export function formRowsToFields(rows: readonly FormRow[], logic: FormLogic = {}): FormField[] {
+  const out: FormField[] = rows.map((r) => {
+    const f: FormField = { key: r.key || keyFromLabel(r.label), label: r.label.trim(), type: r.type, required: r.required };
+    if (r.type === 'select' || r.type === 'multi_select') f.options = formOptionsFromText(r.options);
+    return f;
+  });
+  for (const f of out) {
+    const rule = logic[f.key];
+    if (!rule?.field) continue;
+    const ctl = out.find((x) => x.key === rule.field);
+    const raw = rule.equals.trim();
+    f.show_if = {
+      field: rule.field,
+      equals: ctl?.type === 'boolean' ? raw === 'true' : ctl?.type === 'number' || ctl?.type === 'integer' ? Number(raw) : raw,
+    };
+  }
+  return out;
+}
