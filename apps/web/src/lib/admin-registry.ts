@@ -81,6 +81,7 @@ export const ADMIN_ITEMS: readonly AdminNavItem[] = [
   { group: 'scheduling', href: '/admin/scheduling/seats', label: 'Seats', description: 'Positions each unit must staff.', anyOf: ['scheduling.config.manage'], module: 'scheduling' },
   { group: 'scheduling', href: '/admin/scheduling/staffing', label: 'Staffing rules', description: 'Minimum staffing by credential group.', anyOf: ['scheduling.config.manage'], module: 'scheduling' },
   { group: 'scheduling', href: '/admin/scheduling/credential-types', label: 'Credential types', description: 'Certifications and how long they last.', anyOf: ['scheduling.config.manage'], module: 'scheduling' },
+  { group: 'scheduling', href: '/admin/scheduling/trades', label: 'Trades', description: 'Trade rules (eligibility, payback, hours, same-day limits) and no-shows.', anyOf: ['scheduling.config.manage', 'scheduling.roster.edit'], module: 'scheduling', wizard: 'trade-rules' },
 
   // Time, pay and leave
   { group: 'time-pay-leave', href: '/admin/leave', label: 'Leave', description: 'Leave banks, types, accrual policies and limits.', anyOf: ['leave.manage'], module: 'leave' },
