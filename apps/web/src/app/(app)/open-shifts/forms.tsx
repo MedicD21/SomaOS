@@ -26,10 +26,24 @@ export function PostOpenShiftForm({ seats, today }: { seats: Opt[]; today: strin
   );
 }
 
-export function ClaimForm({ id, label }: { id: string; label: string }) {
+export type PieceOption = { value: string; label: string };
+
+/** Claim the whole shift or, when the seat is split, one piece of it. */
+export function ClaimForm({ id, label, pieces = [] }: { id: string; label: string; pieces?: PieceOption[] }) {
   return (
     <ActionForm action={claimOpenShift.bind(null, id)} label={`Claim ${label}`} submitLabel="Claim this shift" className="space-y-2">
-      {(e) => <Field id={`cl-${id}`} label="Note (optional)" error={e.note}><Input id={`cl-${id}`} name="note" maxLength={300} /></Field>}
+      {(e) => (
+        <>
+          {pieces.length > 1 && (
+            <Field id={`cp-${id}`} label="Which part" hint="Some members may claim only part of a long shift." error={e.piece}>
+              <Select id={`cp-${id}`} name="piece" defaultValue="">
+                {pieces.map((p, i) => <option key={p.value} value={i === 0 ? '' : p.value}>{p.label}</option>)}
+              </Select>
+            </Field>
+          )}
+          <Field id={`cl-${id}`} label="Note (optional)" error={e.note}><Input id={`cl-${id}`} name="note" maxLength={300} /></Field>
+        </>
+      )}
     </ActionForm>
   );
 }
