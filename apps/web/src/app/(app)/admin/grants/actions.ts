@@ -6,6 +6,7 @@ import { z } from 'zod';
 import type { ActionResult } from '@/server/actions';
 import { runAdmin, zodFieldErrors } from '@/server/actions';
 import { check, getRequestContext, withCtxDb } from '@/server/context';
+import { insertGrant } from '@/server/members';
 
 export async function addGrant(_prev: ActionResult, form: FormData): Promise<ActionResult> {
   const parsed = grantSchema.safeParse({
@@ -16,14 +17,7 @@ export async function addGrant(_prev: ActionResult, form: FormData): Promise<Act
   if (!parsed.success) return zodFieldErrors(parsed.error.issues);
   const g = parsed.data;
   return runAdmin('admin.roles.manage', form, async (tx, ctx) => {
-    const tz = ctx.tenant.timezone;
-    await tx`
-      insert into role_grants (tenant_id, member_id, role_id, scope_kind, scope_org_unit_id, scope_shift_id, valid, reason, granted_by)
-      values (app.tenant_id(), ${g.memberId}, ${g.roleId}, ${g.scopeKind}, ${g.scopeOrgUnitId}, ${g.scopeShiftId},
-        tstzrange(
-          coalesce((${g.validFrom}::date)::timestamp at time zone ${tz}, now()),
-          (${g.validTo}::date)::timestamp at time zone ${tz}),
-        ${g.reason}, auth.uid())`;
+    await insertGrant(tx, ctx.tenant.timezone, g);
     return 'Grant added';
   });
 }

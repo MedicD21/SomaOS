@@ -1,13 +1,15 @@
 'use server';
+import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { credentialExpiry, type Validity } from '@soma/schedule-engine';
-import { assignmentSchema, memberCredentialSchema, memberSchema, standingSeatSchema } from '@soma/validators';
+import { addMemberWizardSchema, assignmentSchema, memberCredentialSchema, memberSchema, standingSeatSchema } from '@soma/validators';
 import { z } from 'zod';
 import type { ActionResult } from '@/server/actions';
-import { ActionError, runAdmin, zodFieldErrors } from '@/server/actions';
+import { ActionError, friendlyDbError, runAdmin, zodFieldErrors } from '@/server/actions';
+import type { WizardCommitResult } from '@/components/wizard/types';
 import { check, getRequestContext, hasAny, withCtxDb } from '@/server/context';
 import { changeStandingSeat } from '@/server/scheduling/standing';
-import { customFromForm, loadFieldDefs, validateCustom } from '@/server/custom-fields';
+import { insertCredential, insertGrant, insertMember, insertPrimaryAssignment, queueInvite } from '@/server/members';
+import { customFromForm, customFromValues, loadFieldDefs, validateCustom } from '@/server/custom-fields';
 
 function readMember(form: FormData) {
   return memberSchema.safeParse({
@@ -34,10 +36,7 @@ export async function createMember(_prev: ActionResult, form: FormData): Promise
   }
   const m = parsed.data;
   return runAdmin('admin.members.manage', form, async (tx) => {
-    await tx`insert into members (tenant_id, first_name, last_name, preferred_name, employee_number, email, phone, rank_id,
-               employment_type, hire_date, seniority_date, custom)
-             values (app.tenant_id(), ${m.firstName}, ${m.lastName}, ${m.preferredName}, ${m.employeeNumber}, ${m.email}, ${m.phone},
-               ${m.rankId}, ${m.employmentType}, ${m.hireDate}, ${m.seniorityDate}, ${tx.json(custom.value as never)})`;
+    await insertMember(tx, m, custom.value);
     return `Added ${m.firstName} ${m.lastName}`;
   });
 }
@@ -68,11 +67,7 @@ export async function addAssignment(memberId: string, _prev: ActionResult, form:
   if (!parsed.success) return zodFieldErrors(parsed.error.issues);
   const a = parsed.data;
   return runAdmin('admin.members.manage', form, async (tx) => {
-    // Close the open-ended current primary assignment the day the new one starts.
-    await tx`update member_assignments set effective = daterange(lower(effective), ${a.effectiveFrom}::date)
-             where member_id = ${memberId} and is_primary and upper_inf(effective) and lower(effective) < ${a.effectiveFrom}::date`;
-    await tx`insert into member_assignments (tenant_id, member_id, org_unit_id, shift_id, effective)
-             values (app.tenant_id(), ${memberId}, ${a.orgUnitId}, ${a.shiftId}, daterange(${a.effectiveFrom}::date, null))`;
+    await insertPrimaryAssignment(tx, memberId, a);
     return 'Assignment added';
   });
 }
@@ -83,7 +78,7 @@ export async function openMember(form: FormData): Promise<void> {
 
 export async function sendInvite(memberId: string, _prev: ActionResult, form: FormData): Promise<ActionResult> {
   return runAdmin('admin.members.manage', form, async (tx) => {
-    await tx`select app.enqueue_invite(${memberId})`;
+    await queueInvite(tx, memberId);
     return 'Invitation queued — it will be emailed shortly.';
   });
 }
@@ -123,13 +118,8 @@ export async function addCredential(memberId: string, _prev: ActionResult, form:
   if (!parsed.success) return zodFieldErrors(parsed.error.issues);
   const c = parsed.data;
   return runAdmin('credentials.manage', form, async (tx) => {
-    const [type] = await tx<{ label: string; validity: Validity }[]>`
-      select label, validity from credential_types where id = ${c.typeId} and tenant_id = app.tenant_id() and status = 'active'`;
-    if (!type) throw new ActionError('That credential type is not available.');
-    const expiresOn = credentialExpiry(type.validity, c.issuedOn);
-    await tx`insert into member_credentials (tenant_id, member_id, type_id, number, issued_on, expires_on)
-             values (app.tenant_id(), ${c.memberId}, ${c.typeId}, ${c.number ?? null}, ${c.issuedOn}, ${expiresOn})`;
-    return `Added ${type.label}`;
+    const added = await insertCredential(tx, c.memberId, { typeId: c.typeId, number: c.number ?? null, issuedOn: c.issuedOn });
+    return `Added ${added.label}`;
   });
 }
 
@@ -141,4 +131,61 @@ export async function revokeCredential(credentialId: string, _prev: ActionResult
     if (rows.length === 0) throw new ActionError('That credential was not found or is already revoked.');
     return 'Credential revoked';
   });
+}
+
+/**
+ * Commit of the add-member wizard (admin/members/new). One transaction, as the signed-in user (RLS
+ * applies): the member, their primary assignment, role grants, credentials and the invitation, using
+ * the same helpers as the single-purpose actions above. Each optional part needs its own permission;
+ * nothing is written unless all of it succeeds. Field errors are keyed "<step>.<field>".
+ */
+export async function addMemberFromWizard(input: unknown): Promise<WizardCommitResult> {
+  const ctx = await getRequestContext();
+  const allowed = check(ctx, 'admin.members.manage');
+  if (!allowed.allowed) return { ok: false, message: `Not allowed: ${allowed.reason}` };
+  const parsed = addMemberWizardSchema.safeParse(input);
+  if (!parsed.success) return zodFieldErrors(parsed.error.issues);
+  const w = parsed.data;
+  for (const [needed, used] of [
+    ['admin.roles.manage', w.roles.roleIds.length > 0],
+    ['credentials.manage', w.credentials.credentials.length > 0],
+  ] as const) {
+    const d = check(ctx, needed);
+    if (used && !d.allowed) return { ok: false, message: `Not allowed: ${d.reason}` };
+  }
+
+  try {
+    const done = await withCtxDb(ctx, async (tx) => {
+      const defs = await loadFieldDefs(tx, 'member');
+      const custom = validateCustom(defs, customFromValues(defs, w.custom));
+      if (!custom.ok) return { ok: false as const, fieldErrors: custom.fieldErrors };
+      await tx`select set_config('app.reason', 'Added with the add-member wizard', true)`;
+      const id = await insertMember(tx, { ...w.identity, rankId: w.placement.rankId }, custom.value);
+      const orgUnitId = w.placement.orgUnitId;
+      if (orgUnitId) await insertPrimaryAssignment(tx, id, { orgUnitId, shiftId: w.placement.shiftId, effectiveFrom: w.placement.effectiveFrom! });
+      for (const roleId of w.roles.roleIds) {
+        const station = w.roles.scope === 'station' && orgUnitId;
+        await insertGrant(tx, ctx.tenant.timezone, {
+          memberId: id, roleId, scopeKind: station ? 'org_unit' : 'department', scopeOrgUnitId: station ? orgUnitId : null,
+          scopeShiftId: null, validFrom: null, validTo: null, reason: 'Added with the add-member wizard',
+        });
+      }
+      const credentials = [];
+      for (const c of w.credentials.credentials) credentials.push(await insertCredential(tx, id, c));
+      if (w.invite.sendInvite) await queueInvite(tx, id);
+      return { ok: true as const, id, credentials };
+    });
+    if (!done.ok) return { ok: false, message: 'Please fix the highlighted fields.', fieldErrors: done.fieldErrors };
+    revalidatePath('/', 'layout');
+    const name = `${w.identity.firstName} ${w.identity.lastName}`;
+    return {
+      ok: true,
+      message: `Added ${name}${w.invite.sendInvite ? '. The sign-in invitation will be emailed shortly.' : '.'}`,
+      id: done.id,
+      href: `/admin/members/${done.id}`,
+      details: { name, credentials: done.credentials.map((c) => ({ id: c.id, label: c.label, expiresOn: c.expiresOn })) },
+    };
+  } catch (e) {
+    return { ok: false, message: friendlyDbError(e) };
+  }
 }
