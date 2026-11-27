@@ -17,6 +17,7 @@ export const NAV: NavItem[] = [
   { href: '/trades', label: 'Shift trades', module: 'scheduling', anyOf: ['scheduling.trade.request', 'scheduling.roster.edit'] },
   { href: '/open-shifts', label: 'Open shifts', module: 'scheduling', anyOf: ['scheduling.openshift.claim', 'scheduling.roster.edit'] },
   { href: '/mandate', label: 'Mandate list', module: 'scheduling', anyOf: ['scheduling.roster.view', 'scheduling.mandate.manage'] },
+  { href: '/daily', label: 'Daily summary', module: 'scheduling', anyOf: ['scheduling.roster.view'] },
   { href: '/pay', label: 'Pay', module: 'pay', anyOf: ['pay.view', 'pay.manage'] },
   { href: '/time', label: 'Time', module: 'pay', anyOf: ['scheduling.roster.edit', 'pay.manage'] },
   { href: '/training', label: 'Training', module: 'training', anyOf: ['training.session.view', 'training.session.manage'] },
