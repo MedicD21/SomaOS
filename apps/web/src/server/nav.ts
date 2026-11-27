@@ -30,6 +30,8 @@ export const NAV: NavItem[] = [
   { href: '/custody', label: 'Custody', module: 'custody', anyOf: ['custody.record', 'custody.witness', 'custody.audit', 'custody.manage'] },
   { href: '/leave', label: 'My leave', module: 'leave', anyOf: ['leave.request'] },
   { href: '/leave/approvals', label: 'Leave approvals', module: 'leave', anyOf: ['leave.approve'] },
+  { href: '/timesheets', label: 'Time sheets', module: 'pay', anyOf: ['timesheet.sign', 'timesheet.approve'] },
+  { href: '/timesheets/approvals', label: 'Time sheet approvals', module: 'pay', anyOf: ['timesheet.approve'] },
   {
     href: '/admin',
     label: 'Admin',
