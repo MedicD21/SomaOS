@@ -847,3 +847,32 @@ permission or module is missing are skipped.
 ### Tests
 `packages/db/tests/setup-progress.test.ts`, `packages/validators/tests/wizards.test.ts`, `apps/web/tests/wizard-state.test.ts`,
 `apps/web/tests/admin-registry.test.ts`, `apps/web/e2e/admin-wizards.spec.ts`, `apps/web/e2e/admin-people.spec.ts`.
+
+## Documents, forms, custody and roles wizards
+
+Plan: `docs/superpowers/plans/2026-11-28-admin-wizards-docs-forms-custody.md`. Every admin page opens with an overview
+(`src/components/admin-overview.tsx`: what this is, what is set up, what to do next).
+
+| Wizard | Page | Saves through |
+|---|---|---|
+| Document library setup (folders → folder access → SOG numbering → acknowledgement rules) | `/admin/documents/setup` | `saveFolder` (as you go), `app.save_module_policy('documents', …)` |
+| Publish a document or SOG (upload → folder and details → version and effective date → readers → review) | `/admin/documents/publish` | `publishDocumentFromWizard`: `create_document`, `add_document_version`, `publish_document_version`, `assign_reading` in one transaction |
+| New form (purpose → questions with live preview → conditional questions → signature and approval → review) | `/admin/form-definitions/new-form` | `createFormFromWizard`: `save_form_definition` (+ `publish_form_definition`) |
+| Controlled-substance setup (locations → catalogue → counts → witness → seals → review) | `/admin/custody/setup` | existing custody forms (as you go), `app.save_module_policy('custody', …)` |
+| New role (name → capabilities in plain words → fine-tune → review) | `/admin/roles/new` | `saveRole` |
+
+- **Module policies** (`module_policies`, migration `20261128001000`): one row per department and module (`documents`,
+  `custody`), written only by `app.save_module_policy` (module manage permission, department-wide), version bumped on
+  every save, audited. Schemas: `documentPolicySchema`, `custodyPolicySchema` in `@soma/validators` (`admin-wizards.ts`);
+  loaders `src/server/module-policies.ts` fall back to defaults.
+- The **documents policy** drives the reminder job: `ack.remindBeforeDays` (0 = off, default 7) and
+  `ack.overdueEveryDays` (default 7). Its numbering scheme feeds "Use the next free number" (`nextDocNumber`).
+- **Reading audiences** may name ranks and shifts as well as stations and roles:
+  `{ org_unit_ids, role_ids, rank_ids, shift_ids }` or `{ all: true }` (`audienceFromStep`).
+- The **custody policy** is a record of the department's rules shown to members; it does not change the ledger or its
+  witness rules. The custody pages keep the TEST MODE notice.
+- **Capability groups** for the role wizard: `src/lib/capability-groups.ts`. A permission added later that is in no group
+  appears under "Other"; add it to a group when it has a plain-language home.
+
+Tests: `packages/db/tests/module-policies.test.ts`, `packages/validators/tests/admin-wizards.test.ts`,
+`apps/web/tests/capability-groups.test.ts`, `apps/web/e2e/admin-wizards-docs.spec.ts`.
