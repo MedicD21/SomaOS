@@ -1,6 +1,6 @@
 'use server';
 import type { AccrualPolicy } from '@soma/schedule-engine';
-import { accrualPolicySchema, adjustmentSchema, bankSchema, issuesToFieldErrors, leaveAudienceSchema, leaveLimitSchema, leaveTypeSchema, parseJsonDocument, unknownPaths } from '@soma/validators';
+import { accrualPolicySchema, adjustmentSchema, bankSchema, issuesToFieldErrors, leaveAudienceSchema, leaveLimitSchema, leaveTypeSchema, leaveTypeUseLimitSchema, parseJsonDocument, unknownPaths } from '@soma/validators';
 import { z } from 'zod';
 import type { ActionResult } from '@/server/actions';
 import { runAdmin, zodFieldErrors } from '@/server/actions';
@@ -36,14 +36,46 @@ export async function addLeaveType(_prev: ActionResult, form: FormData): Promise
     label: form.get('label'), key: form.get('key') ?? '', bankId: form.get('bankId'),
     requiresDocumentation: form.get('requiresDocumentation'), countsAsWorked: form.get('countsAsWorked'),
     leadTimeDays: form.get('leadTimeDays') || 0, audience: form.get('audience'),
+    useLimitCount: form.get('useLimitCount') ?? '', useLimitPeriod: form.get('useLimitPeriod') ?? '', minHoursPerUse: form.get('minHoursPerUse') ?? '',
   });
   if (!parsed.success) return zodFieldErrors(parsed.error.issues);
   const v = parsed.data;
   return runAdmin('leave.manage', form, async (tx) => {
-    await tx`insert into leave_types (tenant_id, key, label, bank_id, requires_documentation, lead_time_days, counts_as_worked, audience, sort)
+    await tx`insert into leave_types (tenant_id, key, label, bank_id, requires_documentation, lead_time_days, counts_as_worked, audience, sort,
+                                      use_limit_count, use_limit_period, min_hours_per_use)
              values (app.tenant_id(), ${v.key}, ${v.label}, ${v.bankId}, ${v.requiresDocumentation}, ${v.leadTimeDays}, ${v.countsAsWorked},
-                     ${v.audience}, (select coalesce(max(sort), 0) + 1 from leave_types))`;
+                     ${v.audience}, (select coalesce(max(sort), 0) + 1 from leave_types),
+                     ${v.useLimitCount}, ${v.useLimitPeriod}, ${v.minHoursPerUse})`;
     return `Added ${v.label}`;
+  });
+}
+
+/** Use-count limit and minimum length for an existing type; blanks remove them. Requests already made are not affected. */
+export async function setTypeUseLimit(id: string, _prev: ActionResult, form: FormData): Promise<ActionResult> {
+  const typeId = z.uuid().safeParse(id);
+  if (!typeId.success) return { ok: false, message: 'Unknown leave type.' };
+  const parsed = leaveTypeUseLimitSchema.safeParse({
+    useLimitCount: form.get('useLimitCount') ?? '', useLimitPeriod: form.get('useLimitPeriod') ?? '', minHoursPerUse: form.get('minHoursPerUse') ?? '',
+  });
+  if (!parsed.success) return zodFieldErrors(parsed.error.issues);
+  const v = parsed.data;
+  return runAdmin('leave.manage', form, async (tx) => {
+    await tx`update leave_types set use_limit_count = ${v.useLimitCount}, use_limit_period = ${v.useLimitPeriod},
+                                    min_hours_per_use = ${v.minHoursPerUse}
+             where id = ${typeId.data}`;
+    return v.useLimitCount === null && v.minHoursPerUse === null ? 'No use limit' : 'Use limit saved';
+  });
+}
+
+/** Expire or keep hours an accrual policy held for approval because they reached the age limit. */
+export async function decideExpiry(id: string, expire: boolean, _prev: ActionResult, form: FormData): Promise<ActionResult> {
+  const reviewId = z.uuid().safeParse(id);
+  if (!reviewId.success) return { ok: false, message: 'Unknown expiry review.' };
+  const note = String(form.get('note') ?? '').trim();
+  if (!expire && note.length < 5) return { ok: false, message: 'Give a reason for keeping the hours.', fieldErrors: { note: 'At least 5 characters' } };
+  return runAdmin('leave.manage', form, async (tx) => {
+    await tx`select app.decide_leave_expiry(${reviewId.data}, ${expire}, ${note || null})`;
+    return expire ? 'Hours expired' : 'Hours kept';
   });
 }
 
@@ -108,6 +140,7 @@ const simSchema = z.object({
   employmentType: z.string().trim().min(1).max(40).default('career_full_time'),
   balance: z.coerce.number().min(-10_000).max(100_000).default(0),
   hoursWorked: z.coerce.number().min(0).max(10_000).default(0),
+  hoursPaidLeave: z.coerce.number().min(0).max(10_000).default(0),
 });
 
 /** Projects the saved draft over the next 12 periods next to the approved policy, for a real member or sample facts. Writes nothing. */
@@ -130,6 +163,7 @@ export async function simulateAccrualPolicy(bankKey: string, version: number, _p
         memberId: v.memberId || null,
         sample: { hireDate: v.hireDate || null, employmentType: v.employmentType, balance: v.balance },
         hoursWorkedPerPeriod: v.hoursWorked,
+        hoursPaidLeavePerPeriod: v.hoursPaidLeave,
       }),
   });
 }

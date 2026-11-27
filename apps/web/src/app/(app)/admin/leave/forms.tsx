@@ -1,7 +1,7 @@
 'use client';
 import { ActionForm } from '@/components/action-form';
 import { Field, Input, Select } from '@/components/ui/field';
-import { addBank, addLeaveLimit, addLeaveType, adjustBalance, setBankArchived, setLimitArchived, setTypeArchived, setTypeAudience } from './actions';
+import { addBank, addLeaveLimit, addLeaveType, adjustBalance, decideExpiry, setBankArchived, setLimitArchived, setTypeArchived, setTypeAudience, setTypeUseLimit } from './actions';
 
 type Opt = { id: string; label: string };
 
@@ -74,6 +74,7 @@ export function AddLeaveTypeForm({ banks }: { banks: Opt[] }) {
           <Field id="lt-audience" label="Who can request it" hint={AUDIENCE_HINT} error={e.audience}>
             <AudienceSelect id="lt-audience" defaultValue="member" />
           </Field>
+          <UseLimitFields prefix="lt" errors={e} />
           <div className="space-y-2 self-end">
             <label className="flex items-center gap-2"><input type="checkbox" name="requiresDocumentation" /> Documentation required</label>
             <label className="flex items-center gap-2"><input type="checkbox" name="countsAsWorked" /> Counts as time worked</label>
@@ -104,6 +105,62 @@ export function TypeAudienceForm({ id, label, audience }: { id: string; label: s
         </Field>
       )}
     </ActionForm>
+  );
+}
+
+export type UseLimit = { count: number | null; period: 'calendar_year' | 'rolling_12_months' | null; minHours: number | null };
+
+const PERIOD_LABEL: Record<string, string> = { calendar_year: 'per calendar year', rolling_12_months: 'per 12 months (rolling)' };
+
+/** "2 uses per calendar year, at least 2 h each", in words; null when there is no limit. */
+export function describeUseLimit(l: UseLimit): string | null {
+  const parts: string[] = [];
+  if (l.count !== null && l.period) parts.push(`${l.count} ${l.count === 1 ? 'use' : 'uses'} ${PERIOD_LABEL[l.period]}`);
+  if (l.minHours !== null) parts.push(`at least ${l.minHours} h each`);
+  return parts.length ? parts.join(', ') : null;
+}
+
+function UseLimitFields({ prefix, errors, current }: { prefix: string; errors: Record<string, string | undefined>; current?: UseLimit }) {
+  return (
+    <>
+      <Field id={`${prefix}-uses`} label="Most uses (optional)" hint="Pending and approved requests count; denied and cancelled do not. Blank means no limit." error={errors.useLimitCount}>
+        <Input id={`${prefix}-uses`} name="useLimitCount" type="number" min={1} max={365} step={1} inputMode="numeric" defaultValue={current?.count ?? ''} />
+      </Field>
+      <Field id={`${prefix}-period`} label="Counted over" error={errors.useLimitPeriod}>
+        <Select id={`${prefix}-period`} name="useLimitPeriod" defaultValue={current?.period ?? ''}>
+          <option value="">— No use limit —</option>
+          <option value="calendar_year">Each calendar year</option>
+          <option value="rolling_12_months">Any 12 months (rolling)</option>
+        </Select>
+      </Field>
+      <Field id={`${prefix}-min`} label="Minimum hours per use (optional)" hint="A request shorter than this is refused. Blank means no minimum." error={errors.minHoursPerUse}>
+        <Input id={`${prefix}-min`} name="minHoursPerUse" type="number" min={0} max={168} step={0.25} inputMode="decimal" defaultValue={current?.minHours ?? ''} />
+      </Field>
+    </>
+  );
+}
+
+export function TypeUseLimitForm({ id, label, limit }: { id: string; label: string; limit: UseLimit }) {
+  return (
+    <ActionForm action={setTypeUseLimit.bind(null, id)} label={`Use limit for ${label}`} submitLabel="Save use limit" submitVariant="secondary" className="mt-2 space-y-2">
+      {(e) => <div className="grid gap-3 sm:grid-cols-3"><UseLimitFields prefix={`ul-${id}`} errors={e} current={limit} /></div>}
+    </ActionForm>
+  );
+}
+
+/** Expire, or keep with a reason, hours held because they reached the policy's age limit. */
+export function ExpiryDecisionForms({ id, who }: { id: string; who: string }) {
+  return (
+    <div className="mt-2 grid gap-3 sm:grid-cols-2">
+      <ActionForm action={decideExpiry.bind(null, id, true)} label={`Expire held hours for ${who}`} submitLabel="Expire the hours" submitVariant="secondary" />
+      <ActionForm action={decideExpiry.bind(null, id, false)} label={`Keep held hours for ${who}`} submitLabel="Keep the hours">
+        {(e) => (
+          <Field id={`keep-${id}`} label="Why they are kept" hint="For example who approved it (at least 5 characters)." error={e.note}>
+            <Input id={`keep-${id}`} name="note" required minLength={5} />
+          </Field>
+        )}
+      </ActionForm>
+    </div>
   );
 }
 

@@ -18,14 +18,16 @@ const FULL_ACCRUAL: Record<string, unknown> = {
   period: { kind: 'fixed_days', days: 14, anchor: '2026-01-01' },
   tiers: [
     { fromYears: 0, earn: { method: 'per_period', hours: 8 } },
-    { fromYears: 5, earn: { method: 'per_hours_worked', perHours: 40, earnHours: 1 } },
+    { fromYears: 5, earn: { method: 'per_hours_worked', perHours: 40, earnHours: 1, basis: 'paid_status' } },
+    { fromYears: 10, earn: { method: 'annual_front_load', hours: 96, on: '07-01' } },
   ],
   cap: 240,
   waitingPeriodDays: 30,
   prorateFirstPeriod: true,
   fractionByEmploymentType: { career_part_time: 0.5 },
   negativeAllowed: false,
-  carryover: { max: 240, resetOn: '01-01' },
+  anniversaryGrants: [{ years: 1, hours: 80 }],
+  carryover: { max: 240, resetOn: '01-01', maxAgeYears: 3, ageExpiryNeedsApproval: true },
 };
 
 const CASES = [
