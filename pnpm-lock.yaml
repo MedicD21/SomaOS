@@ -53,6 +53,9 @@ importers:
       '@soma/custom-fields':
         specifier: workspace:*
         version: link:../../packages/custom-fields
+      '@soma/importers':
+        specifier: workspace:*
+        version: link:../../packages/importers
       '@soma/schedule-engine':
         specifier: workspace:*
         version: link:../../packages/schedule-engine

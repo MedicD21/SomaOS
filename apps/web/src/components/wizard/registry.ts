@@ -24,6 +24,8 @@ export type WizardMeta = {
 export const WIZARDS = {
   'department-setup': { title: 'Department setup', href: '/admin/setup', permission: 'admin.tenant.manage', progress: 'department' },
   'add-member': { title: 'Add a member', href: '/admin/members/new', permission: 'admin.members.manage', progress: 'personal' },
+  // CSV import: the wizard's own permission is the lowest common one; each target's permission is checked again on upload and in SQL.
+  'csv-import': { title: 'Import from a spreadsheet', href: '/admin/import', permission: 'admin.members.view', progress: 'personal' },
 } as const satisfies Record<string, WizardMeta>;
 
 export type WizardKey = keyof typeof WIZARDS;

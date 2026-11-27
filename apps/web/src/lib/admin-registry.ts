@@ -75,6 +75,7 @@ export const ADMIN_ITEMS: readonly AdminNavItem[] = [
   { group: 'people', href: '/admin/members', label: 'Members', description: 'Add members step by step, assign and invite them.', anyOf: ['admin.members.view'], module: 'admin', wizard: 'add-member', term: 'members' },
   { group: 'people', href: '/admin/roles', label: 'Roles', description: 'Bundles of permissions.', anyOf: ['admin.roles.manage'], module: 'admin' },
   { group: 'people', href: '/admin/grants', label: 'Grants', description: 'Who holds which role, where and when.', anyOf: ['admin.roles.manage'], module: 'admin' },
+  { group: 'people', href: '/admin/import', label: 'Import', description: 'Bring in members, credentials, courses or supply items from a CSV file, step by step.', anyOf: ['admin.members.manage', 'credentials.manage', 'training.course.manage', 'inventory.stock.manage'], module: 'admin', wizard: 'csv-import' },
 
   // Scheduling
   { group: 'scheduling', href: '/admin/scheduling/patterns', label: 'Shift patterns', description: 'The rotation and when shifts start.', anyOf: ['scheduling.config.manage'], module: 'scheduling' },
