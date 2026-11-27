@@ -199,8 +199,135 @@ function FractionsEditor({ doc, onChange, errors, prefix }: { doc: Doc; onChange
   );
 }
 
+type Column = { key: string; label: string; kind: 'text' | 'number' | 'toggle' | 'list'; hint?: string; step?: number; optional?: boolean };
+
+const ADDER_COLUMNS: Column[] = [
+  { key: 'label', label: 'Name', kind: 'text' },
+  { key: 'key', label: 'Key', kind: 'text', hint: 'Lowercase letters, digits and _.' },
+  { key: 'code', label: 'Pay code', kind: 'text' },
+  { key: 'amountPerHour', label: 'Dollars per hour', kind: 'number', step: 0.01 },
+  { key: 'workTypes', label: 'Only on these shift types', kind: 'list', optional: true, hint: 'Comma separated (regular, acting, training...). Empty: every type.' },
+  { key: 'minConsecutiveHours', label: 'After this many hours in a row', kind: 'number', step: 0.5, optional: true, hint: 'Empty: from the first hour.' },
+  { key: 'ranks', label: 'Only these ranks', kind: 'list', optional: true, hint: 'Rank keys, comma separated. Empty: any rank.' },
+  { key: 'roles', label: 'Only these roles', kind: 'list', optional: true, hint: 'Role keys, comma separated. Empty: any role.' },
+  { key: 'includeInOvertimeRate', label: 'Part of the overtime rate', kind: 'toggle' },
+];
+const BLANK_ADDER = { key: 'addon', label: 'New add-on', code: '', amountPerHour: 1, includeInOvertimeRate: false };
+
+const SUPPLEMENT_COLUMNS: Column[] = [
+  { key: 'label', label: 'Name', kind: 'text' },
+  { key: 'key', label: 'Key', kind: 'text', hint: 'Lowercase letters, digits and _.' },
+  { key: 'code', label: 'Pay code', kind: 'text' },
+  { key: 'credentialType', label: 'Credential type key', kind: 'text' },
+  { key: 'amountPerYear', label: 'Dollars a year', kind: 'number', step: 0.01 },
+  { key: 'installments', label: 'Installments a year', kind: 'number', step: 1, hint: 'For example 26 for every two weeks.' },
+];
+const BLANK_SUPPLEMENT = { key: 'supplement', label: 'New supplement', code: '', credentialType: '', amountPerYear: 0, installments: 26 };
+
+/** Rows of objects (add-ons, supplements): one card per row, one input per column. */
+function RowsEditor({ list, columns, blank, noun, doc, onChange, errors, prefix }: { list: string; columns: Column[]; blank: Record<string, unknown>; noun: string; doc: Doc; onChange: (d: Doc) => void; errors: Record<string, string>; prefix: string }) {
+  const rows = (Array.isArray(doc[list]) ? doc[list] : []) as Record<string, unknown>[];
+  const write = (next: Record<string, unknown>[]) => onChange(next.length ? setAt(doc, list, next) : removeAt(doc, list));
+  const setCell = (i: number, c: Column, raw: string | boolean) => {
+    const row = { ...rows[i] };
+    if (c.kind === 'toggle') row[c.key] = raw === true;
+    else if (raw === '' && c.optional) delete row[c.key];
+    else if (c.kind === 'number') { const n = Number(raw); row[c.key] = raw !== '' && Number.isFinite(n) ? n : raw; }
+    else if (c.kind === 'list') row[c.key] = String(raw).split(',').map((x) => x.trim()).filter(Boolean);
+    else row[c.key] = raw;
+    write(rows.map((r, n) => (n === i ? row : r)));
+  };
+  return (
+    <div className="space-y-3">
+      {rows.length === 0 && <p className="text-sm text-muted">None yet.</p>}
+      <ul aria-label={list} className="space-y-3">
+        {rows.map((row, i) => (
+          <li key={i} className="grid gap-3 rounded-lg border border-line p-3 sm:grid-cols-2">
+            {columns.map((c) => {
+              const id = idOf(prefix, `${list}-${i}-${c.key}`);
+              const error = errors[`${list}.${i}.${c.key}`];
+              const v = row[c.key];
+              if (c.kind === 'toggle') {
+                return (
+                  <label key={c.key} htmlFor={id} className="flex min-h-11 items-center gap-2 text-sm font-medium">
+                    <input id={id} type="checkbox" checked={v === true} onChange={(e) => setCell(i, c, e.target.checked)} />
+                    {c.label}
+                  </label>
+                );
+              }
+              const text = Array.isArray(v) ? v.join(', ') : v === undefined || v === null ? '' : String(v);
+              return (
+                <div key={c.key} className="space-y-1">
+                  <label htmlFor={id} className="block text-sm font-medium">{c.label}</label>
+                  <Input id={id} type={c.kind === 'number' ? 'number' : 'text'} inputMode={c.kind === 'number' ? 'decimal' : undefined} step={c.step} value={text}
+                    aria-invalid={error ? true : undefined} aria-describedby={`${id}-hint${error ? ` ${id}-error` : ''}`}
+                    onChange={(e) => setCell(i, c, e.target.value)} />
+                  <p id={`${id}-hint`} className="text-sm text-muted">{c.hint ?? ''}</p>
+                  {error && <p id={`${id}-error`} role="alert" className="text-sm text-danger">{error}</p>}
+                </div>
+              );
+            })}
+            <Button type="button" variant="secondary" onClick={() => write(rows.filter((_, n) => n !== i))}>Remove {String(row.label ?? noun)}</Button>
+          </li>
+        ))}
+      </ul>
+      <Button type="button" variant="secondary" onClick={() => write([...rows, { ...blank, key: `${String(blank.key)}_${rows.length + 1}` }])}>Add a {noun}</Button>
+    </div>
+  );
+}
+
+const LEAVE_MODE_OPTIONS = [
+  { value: 'none', label: 'Does not count toward overtime' },
+  { value: 'all', label: 'Counts like time worked' },
+  { value: 'scheduled_only', label: 'Counts only toward scheduled overtime' },
+];
+
+/** Per leave type key: mode and overtime-portion code. */
+function LeaveOvertimeEditor({ doc, onChange, errors, prefix }: { doc: Doc; onChange: (d: Doc) => void; errors: Record<string, string>; prefix: string }) {
+  const map = (typeof doc.leaveOvertime === 'object' && doc.leaveOvertime !== null ? doc.leaveOvertime : {}) as Record<string, Record<string, unknown>>;
+  const entries = Object.entries(map);
+  const write = (next: [string, Record<string, unknown>][]) => onChange(next.length ? setAt(doc, 'leaveOvertime', Object.fromEntries(next)) : removeAt(doc, 'leaveOvertime'));
+  return (
+    <div className="space-y-3">
+      {entries.length === 0 && <p className="text-sm text-muted">Every leave type follows its own “counts as time worked” setting.</p>}
+      <ul aria-label="Leave and overtime" className="space-y-3">
+        {entries.map(([key, rule], i) => {
+          const base = idOf(prefix, `lot-${i}`);
+          const set = (k: string, v: unknown) => write(entries.map(([kk, r], n) => (n === i ? [kk, v === '' || v === null ? Object.fromEntries(Object.entries(r).filter(([x]) => x !== k)) : { ...r, [k]: v }] : [kk, r])));
+          return (
+            <li key={i} className="grid gap-3 rounded-lg border border-line p-3 sm:grid-cols-3">
+              <div className="space-y-1">
+                <label htmlFor={`${base}-key`} className="block text-sm font-medium">Leave type key</label>
+                <Input id={`${base}-key`} value={key} onChange={(e) => write(entries.map(([k, r], n) => (n === i ? [e.target.value, r] : [k, r])))} />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor={`${base}-mode`} className="block text-sm font-medium">Toward overtime</label>
+                <Select id={`${base}-mode`} value={String(rule.mode ?? 'none')} aria-invalid={errors[`leaveOvertime.${key}.mode`] ? true : undefined} onChange={(e) => set('mode', e.target.value)}>
+                  {LEAVE_MODE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </Select>
+                {errors[`leaveOvertime.${key}.mode`] && <p role="alert" className="text-sm text-danger">{errors[`leaveOvertime.${key}.mode`]}</p>}
+              </div>
+              <div className="space-y-1">
+                <label htmlFor={`${base}-code`} className="block text-sm font-medium">Pay code for hours above the threshold</label>
+                <Input id={`${base}-code`} value={String(rule.overtimePortionCode ?? '')} aria-describedby={`${base}-code-hint`} onChange={(e) => set('overtimePortionCode', e.target.value)} />
+                <p id={`${base}-code-hint`} className="text-sm text-muted">Empty: the whole leave is paid straight.</p>
+              </div>
+              <Button type="button" variant="secondary" onClick={() => write(entries.filter((_, n) => n !== i))}>Remove {key || 'row'}</Button>
+            </li>
+          );
+        })}
+      </ul>
+      <Button type="button" variant="secondary" onClick={() => write([...entries, [`leave_${entries.length + 1}`, { mode: 'scheduled_only' }]])}>Add a leave type</Button>
+    </div>
+  );
+}
+
 function SectionView({ section, ...p }: { section: SectionSpec } & Omit<Props, 'kind'> & { prefix: string }) {
-  const visible = section.fields.filter((f) => !f.when || getAt(p.doc, f.when.path) === f.when.equals);
+  const visible = section.fields.filter((f) => {
+    if (!f.when) return true;
+    const v = getAt(p.doc, f.when.path);
+    return f.when.present ? v !== null && v !== undefined : v === f.when.equals;
+  });
   const heading = `${p.prefix}-sec-${section.id}`;
   return (
     <section aria-labelledby={heading} className="space-y-3 rounded-lg border border-line p-4">
@@ -208,6 +335,9 @@ function SectionView({ section, ...p }: { section: SectionSpec } & Omit<Props, '
       {section.intro && <p className="text-sm text-muted">{section.intro}</p>}
       {section.custom === 'tiers' && <TiersEditor doc={p.doc} onChange={p.onChange} errors={p.errors} prefix={p.prefix} />}
       {section.custom === 'fractions' && <FractionsEditor doc={p.doc} onChange={p.onChange} errors={p.errors} prefix={p.prefix} />}
+      {section.custom === 'leaveOvertime' && <LeaveOvertimeEditor doc={p.doc} onChange={p.onChange} errors={p.errors} prefix={p.prefix} />}
+      {section.custom === 'adders' && <RowsEditor list="adders" columns={ADDER_COLUMNS} blank={BLANK_ADDER} noun="add-on" doc={p.doc} onChange={p.onChange} errors={p.errors} prefix={p.prefix} />}
+      {section.custom === 'supplements' && <RowsEditor list="supplements" columns={SUPPLEMENT_COLUMNS} blank={BLANK_SUPPLEMENT} noun="supplement" doc={p.doc} onChange={p.onChange} errors={p.errors} prefix={p.prefix} />}
       {visible.length > 0 && (
         <div className="grid gap-4 sm:grid-cols-2">
           {visible.map((f) => (

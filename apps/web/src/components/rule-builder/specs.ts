@@ -24,8 +24,8 @@ export type FieldSpec = {
   suggest?: 'payCodes' | 'banks';
   /** Advice that never decides validity, e.g. a typical value to verify against the agreement. */
   advice?: string;
-  /** Show only when another setting has this value. */
-  when?: { path: string; equals: unknown };
+  /** Show only when another setting has this value (or, with `present`, is set at all). */
+  when?: { path: string; equals?: unknown; present?: boolean };
   /** Replace the default write (used by settings that change the shape of the document). */
   set?: (doc: Doc, value: string) => Doc;
 };
@@ -36,7 +36,7 @@ export type SectionSpec = {
   intro?: string;
   fields: FieldSpec[];
   /** A section with its own editor: its settings live under these paths. */
-  custom?: 'tiers' | 'fractions';
+  custom?: 'tiers' | 'fractions' | 'leaveOvertime' | 'adders' | 'supplements';
   covers?: string[];
 };
 
@@ -104,6 +104,60 @@ export const PAY_SECTIONS: SectionSpec[] = [
       },
       { path: 'compTime.multiplier', label: 'Comp hours earned per hour', input: 'number', unit: '×', min: 1, max: 5, step: 0.05, help: '1.5 credits one and a half hours for each hour.' },
       { path: 'compTime.bankKey', label: 'Leave bank comp time goes to', input: 'text', suggest: 'banks', blank: 'null', help: 'Required unless comp time is off.' },
+      { path: 'compTime.useMultiplier', label: 'Paid at this multiplier when used or paid out', input: 'number', unit: '×', min: 0, max: 5, step: 0.05, blank: 'remove', help: 'Empty means 1 (straight time). Applies to comp leave taken and to payouts.' },
+      { path: 'compTime.useByDays', label: 'Use within', input: 'number', unit: 'days', min: 1, max: 3650, step: 1, blank: 'null', help: 'Comp hours not used this many days after they were earned expire, oldest first. Empty: they never expire.' },
+      { path: 'compTime.cap', label: 'Most comp hours a member can hold', input: 'number', unit: 'hours', min: 0, step: 1, blank: 'null', help: 'Overtime that would take the balance above this is paid in cash. Empty: no cap.' },
+      { path: 'compTime.payoutCode', label: 'Pay code for comp payouts', input: 'text', suggest: 'payCodes', blank: 'null', help: 'Members can ask to be paid out comp hours; approved payouts use this code. Empty: the overtime code.' },
+    ],
+  },
+  {
+    id: 'leaveOvertime',
+    title: 'Leave and overtime',
+    intro: 'For each leave type: whether its hours count toward the overtime threshold, and how the part above the threshold is paid. Leave types not listed follow their own "counts as time worked" setting.',
+    fields: [],
+    custom: 'leaveOvertime',
+    covers: ['leaveOvertime'],
+  },
+  {
+    id: 'adders',
+    title: 'Hourly add-ons',
+    intro: 'Dollars per hour on top of the rate (for example acting, field training officer, instructor), with who qualifies.',
+    fields: [],
+    custom: 'adders',
+    covers: ['adders'],
+  },
+  {
+    id: 'supplements',
+    title: 'Yearly supplements',
+    intro: 'A yearly amount for holding a credential, paid in equal installments each pay period.',
+    fields: [],
+    custom: 'supplements',
+    covers: ['supplements'],
+  },
+  {
+    id: 'holidays',
+    title: 'Holidays',
+    intro: 'How holidays on the department calendar (Admin → Holidays) are paid: as pay, or as comp time at a conversion factor.',
+    fields: [
+      {
+        path: 'holidays.defaultElection', label: 'Holidays', input: 'select',
+        help: 'What a member gets unless they choose otherwise in time.',
+        options: [{ value: '', label: 'Not credited by these rules' }, { value: 'pay', label: 'Paid, unless the member chooses comp' }, { value: 'comp', label: 'Comp time, unless the member chooses pay' }],
+        set: (doc, v) => {
+          if (v === '') return setAt(doc, 'holidays', null);
+          const cur = doc.holidays as Record<string, unknown> | null | undefined;
+          return setAt(doc, 'holidays', cur ? { ...cur, defaultElection: v } : { payCode: 'holiday', defaultElection: v, compFactor: 1, electionWindow: { kind: 'pay_period' } });
+        },
+      },
+      { path: 'holidays.payCode', label: 'Pay code for holiday pay', input: 'text', suggest: 'payCodes', help: 'Holiday hours taken as pay are reported under this code.', when: { path: 'holidays', present: true } },
+      { path: 'holidays.compFactor', label: 'Comp hours per holiday hour', input: 'number', unit: '×', min: 0, max: 5, step: 0.0001, help: 'For example 0.5 credits 4 h of comp for an 8 h holiday.', when: { path: 'holidays', present: true } },
+      {
+        path: 'holidays.electionWindow.kind', label: 'A choice must be made', input: 'select', help: 'A later choice is ignored and the default applies.',
+        options: [{ value: 'pay_period', label: 'Before the holiday’s pay period ends' }, { value: 'days', label: 'Within a number of days of the holiday' }],
+        set: (doc, v) => setAt(doc, 'holidays.electionWindow', v === 'days' ? { kind: 'days', days: 30 } : { kind: 'pay_period' }),
+        when: { path: 'holidays', present: true },
+      },
+      { path: 'holidays.electionWindow.days', label: 'Days after the holiday', input: 'number', unit: 'days', min: 0, max: 366, step: 1, help: 'Counted from the observed date.', when: { path: 'holidays.electionWindow.kind', equals: 'days' } },
     ],
   },
 ];

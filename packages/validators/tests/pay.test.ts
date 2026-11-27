@@ -47,6 +47,30 @@ describe('payRulesSchema', () => {
     expect(r.error?.issues[0]).toMatchObject({ path: ['compTime', 'bankKey'] });
     expect(payRulesSchema.safeParse({ ...valid(), compTime: { mode: 'never', multiplier: 1.5, bankKey: null } }).success).toBe(true);
   });
+
+  it('accepts leave overtime, comp extensions, add-ons, supplements and holidays', () => {
+    const r = payRulesSchema.safeParse({
+      ...valid(),
+      compTime: { mode: 'member_choice', multiplier: 1, bankKey: 'comp_time', useMultiplier: 1.5, useByDays: 180, cap: 160, payoutCode: 'CPO' },
+      leaveOvertime: { vacation: { mode: 'scheduled_only', overtimePortionCode: 'VACOT' }, sick: { mode: 'none' } },
+      adders: [{ key: 'acting', label: 'Acting', code: 'ACTP', amountPerHour: 2, workTypes: ['acting'], minConsecutiveHours: 6, includeInOvertimeRate: false }],
+      supplements: [{ key: 'cc', label: 'Critical care', code: 'CCS', credentialType: 'critical_care', amountPerYear: 360, installments: 26 }],
+      holidays: { payCode: 'HOL', defaultElection: 'comp', compFactor: 0.5, electionWindow: { kind: 'days', days: 30 } },
+    });
+    expect(r.success).toBe(true);
+  });
+
+  it('rejects bad extension values with paths', () => {
+    const at = (over: object) => payRulesSchema.safeParse({ ...valid(), ...over }).error?.issues[0]?.path;
+    expect(at({ leaveOvertime: { vacation: { mode: 'sometimes' } } })).toEqual(['leaveOvertime', 'vacation', 'mode']);
+    expect(at({ adders: [{ key: 'a', label: 'A', code: 'X', amountPerHour: 0, includeInOvertimeRate: true }] })).toEqual(['adders', 0, 'amountPerHour']);
+    const dup = { key: 'a', label: 'A', code: 'X', amountPerHour: 1, includeInOvertimeRate: true };
+    expect(at({ adders: [dup, dup] })).toEqual(['adders', 1, 'key']);
+    expect(at({ supplements: [{ key: 's', label: 'S', code: 'X', credentialType: 'c', amountPerYear: 10, installments: 0 }] })).toEqual(['supplements', 0, 'installments']);
+    expect(at({ compTime: { mode: 'never', multiplier: 1, bankKey: null }, holidays: { payCode: 'H', defaultElection: 'comp', compFactor: 1, electionWindow: { kind: 'pay_period' } } }))
+      .toEqual(['holidays', 'defaultElection']);
+    expect(at({ compTime: { ...valid().compTime, useByDays: 0 } })).toEqual(['compTime', 'useByDays']);
+  });
 });
 
 describe('parsePayRulesJson', () => {
