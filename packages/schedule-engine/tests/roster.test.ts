@@ -164,3 +164,38 @@ describe('planRegularRoster', () => {
     expect(rows.every((r) => r.patternVersion === 2 && r.date >= '2026-12-15')).toBe(true);
   });
 });
+
+describe('planRegularRoster with several patterns (schedule groups)', () => {
+  // Medic units follow p24 from 07:00; command units follow their own key from 07:30.
+  const command: ConfigVersion<ShiftPattern> = {
+    ...v1,
+    key: 'command',
+    version: 1,
+    effectiveTo: null,
+    payload: { ...p24, shiftStart: '07:30', kelly: undefined },
+  };
+
+  it('expands each standing seat with its own pattern key', () => {
+    const rows = planRegularRoster({
+      patterns: [v1, v2, command],
+      standing: [seat({ kellyGroup: null }), seat({ memberId: 'm2', seatId: 'CAPT', kellyGroup: null, patternKey: 'command' })],
+      members: [...members, { memberId: 'm2', separatedOn: null }],
+      from: '2026-02-01',
+      toExclusive: '2026-02-04',
+    });
+    const byMember = (m: string) => rows.filter((r) => r.memberId === m);
+    expect(byMember('m1').map((r) => r.start.getTime())).toEqual([localToInstant(byMember('m1')[0]!.date, '07:00', tz).getTime()]);
+    expect(byMember('m2').map((r) => r.start.getTime())).toEqual([localToInstant(byMember('m2')[0]!.date, '07:30', tz).getTime()]);
+    expect(byMember('m2')[0]!.explain[0]!.message).toMatch(/^command v1/);
+  });
+
+  it('without a key keeps using every version given (one pattern per department)', () => {
+    const rows = planRegularRoster({ patterns: [v1, v2], standing: [seat({ kellyGroup: null })], members, from: '2026-02-01', toExclusive: '2026-02-04' });
+    expect(rows).toHaveLength(1);
+  });
+
+  it('generates nothing for a key with no versions', () => {
+    const rows = planRegularRoster({ patterns: [v1], standing: [seat({ patternKey: 'missing' })], members, from: '2026-02-01', toExclusive: '2026-02-10' });
+    expect(rows).toEqual([]);
+  });
+});

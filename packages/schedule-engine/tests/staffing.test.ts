@@ -9,6 +9,7 @@ import {
   type StaffingUnit,
   type StaffingWindow,
 } from '../src/staffing';
+import { splitPieces } from '../src/daily';
 
 const TZ = 'America/New_York';
 
@@ -226,5 +227,45 @@ describe('mandateCandidates', () => {
   it('orders by position, not input order', () => {
     const list = mandateCandidates([...entries].reverse(), ctx);
     expect(list[0]!.memberId).toBe('a');
+  });
+});
+
+describe('split seats', () => {
+  // One seat (S) split 06–18 / 18–06 with the engine's own split helper.
+  const [am, pm] = splitPieces(WINDOW.start, WINDOW.end, [12], TZ) as [{ start: Date; end: Date }, { start: Date; end: Date }];
+  const piece = (unitId: string, als: boolean, p: { start: Date; end: Date }) => duty(unitId, als, { seatId: 'S', start: p.start, end: p.end });
+  const unitOnly: StaffingRules = { ...RULES, departmentMinimums: [] };
+
+  it('counts two members on the halves of one seat as one continuous ALS', () => {
+    const ev = evaluateStaffing(unitOnly, [unit('1')], [duty('1', true), piece('1', true, am), piece('1', true, pm)], WINDOW);
+    expect(ev.units[0]!.checks[0]).toMatchObject({ count: 2, met: true, gaps: [] });
+  });
+
+  it('flags only the uncovered half of a split seat', () => {
+    const ev = evaluateStaffing(unitOnly, [unit('1')], [duty('1', true), piece('1', true, am)], WINDOW);
+    expect(ev.units[0]!.checks[0]).toMatchObject({ count: 1, met: false });
+    expect(ev.units[0]!.checks[0]!.gaps).toEqual([{ from: at('18:00'), to: at('06:00', true), count: 1 }]);
+    expect(ev.violations[0]!.message).toBe('Medic 1 below 2 ALS: 18:00–06:00 (1 on duty)');
+  });
+
+  it('flags the half filled by a member outside the group (an EMT on the PM piece)', () => {
+    const ev = evaluateStaffing(unitOnly, [unit('1')], [duty('1', true), piece('1', true, am), piece('1', false, pm)], WINDOW);
+    expect(ev.units[0]!.checks[0]!.gaps).toEqual([{ from: at('18:00'), to: at('06:00', true), count: 1 }]);
+  });
+
+  it('counts a three-way split (06–12, 12–18, 18–06) with one piece open', () => {
+    const [p1, p2, p3] = splitPieces(WINDOW.start, WINDOW.end, [6, 12], TZ);
+    const ev = evaluateStaffing(unitOnly, [unit('1')], [duty('1', true), piece('1', true, p1!), piece('1', true, p3!)], WINDOW);
+    expect(ev.units[0]!.checks[0]!.gaps).toEqual([{ from: p2!.start, to: p2!.end, count: 1 }]);
+  });
+
+  it('suggests a transfer for the short half when the donor keeps its minimum', () => {
+    const units = [unit('1'), unit('2')];
+    const onDuty = [duty('1', true), piece('1', true, am), duty('2', true), duty('2', true), duty('2', true)];
+    const tt = suggestTransfers(unitOnly, units, onDuty, WINDOW);
+    expect(tt).toHaveLength(1);
+    expect(tt[0]).toMatchObject({ fromUnitId: '2', toUnitId: '1' });
+    const moved = onDuty.map((d) => (d.memberId === tt[0]!.memberId ? { ...d, unitId: '1' } : d));
+    expect(evaluateStaffing(unitOnly, units, moved, WINDOW).met).toBe(true);
   });
 });
