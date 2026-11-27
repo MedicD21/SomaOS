@@ -79,11 +79,11 @@ test('add a member through the wizard, stopping and resuming on the way', async 
   await page.getByLabel('Email (optional)').fill('riley.quinn@example.test');
   await page.getByRole('button', { name: 'Next' }).click();
 
-  // Rank and assignment, then stop.
+  // Rank and assignment, then stop. By id: labels follow department terminology, which other specs change.
   await expect(page.getByRole('heading', { name: 'Rank and assignment' })).toBeVisible();
-  await page.getByLabel('Station (optional)').selectOption({ index: 1 });
-  const station = await page.getByLabel('Station (optional)').inputValue();
-  await page.getByLabel('Shift (optional)').selectOption({ label: 'B Shift' });
+  await page.locator('#add-member-placement-orgUnitId').selectOption({ index: 1 });
+  const station = await page.locator('#add-member-placement-orgUnitId').inputValue();
+  await page.locator('#add-member-placement-shiftId').selectOption({ label: 'B Shift' });
   await page.getByRole('button', { name: 'Next' }).click();
   await expect(page.getByRole('heading', { name: 'Roles' })).toBeVisible();
   await page.getByRole('button', { name: 'Save and exit' }).click();
@@ -94,7 +94,7 @@ test('add a member through the wizard, stopping and resuming on the way', async 
   await expect(page.getByRole('status').filter({ hasText: 'Welcome back' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Roles' })).toBeVisible();
   await page.getByRole('button', { name: /Rank and assignment/ }).click();
-  await expect(page.getByLabel('Station (optional)')).toHaveValue(station);
+  await expect(page.locator('#add-member-placement-orgUnitId')).toHaveValue(station);
   await page.getByRole('button', { name: 'Next' }).click(); // -> roles
   await page.getByRole('button', { name: 'Next' }).click(); // -> credentials
 
