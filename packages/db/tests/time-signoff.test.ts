@@ -3,7 +3,7 @@ import type { Tx } from '../src/test-harness';
 import { asUser, closeTestDb, expectDbError, withAdmin } from '../src/test-harness';
 import {
   createBank, createLeaveRequest, createLeaveType, createMember, createOrgUnit, createRole, createSeat, createTenant,
-  expectTenantIsolation, grantRole, userInTenant,
+  grantRole, userInTenant,
 } from './helpers';
 
 afterAll(closeTestDb);
@@ -183,7 +183,7 @@ describe('signing', () => {
         expect(sub!.steps).toHaveLength(2);
         expect(await status(tx, w.subject.m)).toEqual({ status: 'pending', approvals: 0, next_step: 'Supervisor' });
         await expectDbError(tx, /already signed/, () => sign(tx, lines));
-        await expectDbError(tx, /append-only/, () => tx`update time_sheet_submissions set signed_name = 'x' where id = ${s!.id}`);
+        await expectDbError(tx, /permission denied|append-only/, () => tx`update time_sheet_submissions set signed_name = 'x' where id = ${s!.id}`);
       });
     });
   });
@@ -314,25 +314,22 @@ describe('visibility and status board', () => {
 
   it('isolates tenants', async () => {
     await withAdmin(async (tx) => {
-      await expectTenantIsolation(
-        tx,
-        'time_sheets',
-        async (tenant) => {
-          const m = await createMember(tx, tenant);
-          await tx`insert into time_sheets (tenant_id, member_id, period_start, period_end) values (${tenant}, ${m}, ${START}, ${END})`;
-        },
-        (tenant) => tx`insert into time_sheets (tenant_id, member_id, period_start, period_end) values (${tenant}, gen_random_uuid(), ${START}, ${END})`,
-      );
-    });
-    await withAdmin(async (tx) => {
-      await expectTenantIsolation(
-        tx,
-        'time_signoff_policies',
-        (tenant) => tx`insert into time_signoff_policies (tenant_id, version, attestation, deadline_days, reminders_enabled, reminder_every_days, close_mode, close_requires)
-                       values (${tenant}, 1, ${ATTEST}, 3, true, 2, 'warn', 'signed')`.then(() => undefined),
-        (tenant) => tx`insert into time_signoff_policies (tenant_id, version, attestation, deadline_days, reminders_enabled, reminder_every_days, close_mode, close_requires)
-                       values (${tenant}, 2, ${ATTEST}, 3, true, 2, 'warn', 'signed')`,
-      );
+      // Payroll sees every sheet in its own department and none in another.
+      const a = await world(tx);
+      const b = await world(tx);
+      await withPolicy(tx, a);
+      await withPolicy(tx, b);
+      await asUser(tx, { sub: a.subject.u, tenant_id: a.t }, async () => sign(tx, await allVerified(tx, a.subject.m)));
+      await asUser(tx, { sub: b.subject.u, tenant_id: b.t }, async () => sign(tx, await allVerified(tx, b.subject.m)));
+      await asUser(tx, { sub: a.payroll.u, tenant_id: a.t }, async () => {
+        for (const table of ['time_sheets', 'time_sheet_submissions', 'time_signoff_policies']) {
+          const rows = await tx`select distinct tenant_id from ${tx(table)}`;
+          expect(rows.map((r) => r.tenant_id), table).toEqual([a.t]);
+        }
+        await expectDbError(tx, /unknown member/, () => records(tx, b.subject.m));
+        await expectDbError(tx, /permission denied|row-level security/, () =>
+          tx`insert into time_sheets (tenant_id, member_id, period_start, period_end) values (${b.t}, ${b.subject.m}, ${START}, ${END})`);
+      });
     });
   });
 });

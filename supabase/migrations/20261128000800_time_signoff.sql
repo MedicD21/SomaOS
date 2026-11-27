@@ -295,7 +295,8 @@ language sql stable security definer set search_path = '' as $$
   ),
   all_rows as (select * from shifts union all select * from entries)
   select x.member_id, x.key, x.kind, x.work_date, x.starts_at, x.ends_at, x.unit, x."position", x.code,
-         coalesce(pc.label, initcap(replace(x.fallback_label, '_', ' '))) as code_label, x.category, x.hours
+         case when x.kind = 'leave' then x.fallback_label
+              else coalesce(pc.label, initcap(replace(x.fallback_label, '_', ' '))) end as code_label, x.category, x.hours
   from all_rows x
   left join public.pay_codes pc on pc.tenant_id = p_tenant and pc.key = x.code
   order by x.member_id, x.work_date, x.starts_at nulls last, x.key
@@ -564,7 +565,7 @@ language sql stable security definer set search_path = '' as $$
   from recs join public.members m on m.id = recs.member_id and m.tenant_id = p_tenant
   where coalesce((select st.status from public.time_sheet_status st
                   where st.member_id = m.id and st.period_start = p_start and st.period_end = p_end), 'not_signed')
-        not in (case when p_requires = 'approved' then array['approved'] else array['pending', 'approved'] end)
+        <> all (case when p_requires = 'approved' then array['approved'] else array['pending', 'approved'] end)
   order by m.last_name, m.first_name
 $$;
 revoke execute on function app.time_signoff_outstanding_for(uuid, date, date, text) from public, anon, authenticated;
