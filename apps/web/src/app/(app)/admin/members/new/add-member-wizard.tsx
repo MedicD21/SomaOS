@@ -79,7 +79,7 @@ function Roles(p: P) {
   return (
     <div className="space-y-4">
       <WizardCheckboxGroup step={p} name="roleIds" label="Roles" options={c.roles.map((r) => ({ value: r.value, label: r.label, hint: r.hint }))}
-        hint="Most members need only the basic member role. Officer roles can be added later under Grants." />
+        hint="Most members need only the basic member role. Only roles you can grant are listed; officer roles can be added later under Grants." />
       <WizardSelect step={p} name="scope" label="Where these roles apply" options={[
         { value: 'department', label: 'Whole department' },
         ...(station ? [{ value: 'station', label: `Only ${labelOf(c.units, station)} and below` }] : []),

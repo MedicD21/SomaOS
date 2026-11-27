@@ -108,6 +108,7 @@ test('add a member through the wizard, stopping and resuming on the way', async 
   await page.getByRole('button', { name: 'Next' }).click();
 
   // Department fields exist only when another spec created one.
+  await expect(page.getByRole('heading', { name: /^(Department fields|Invitation)$/ })).toBeVisible();
   if (await page.getByRole('heading', { name: 'Department fields' }).isVisible()) {
     const badge = page.getByLabel('Badge Number');
     if (await badge.count()) await badge.fill('B-88');

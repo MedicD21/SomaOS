@@ -42,6 +42,7 @@ export function friendlyDbError(e: unknown): string {
   if (e instanceof ActionError) return e.message;
   const msg = e instanceof Error ? e.message : String(e);
   if (/org unit cycle/.test(msg)) return 'A unit cannot be moved under itself or one of its own sub-units.';
+  if (/cannot grant permissions you do not hold/.test(msg)) return 'You can only grant roles whose permissions you hold department-wide yourself.';
   if (/cannot remove last admin/.test(msg)) return 'cannot remove last admin: the department must keep at least one department-wide admin.';
   if (/duplicate key/.test(msg)) return 'That key or name is already in use.';
   if (/member_assignments_no_overlap/.test(msg)) return 'That member already has a primary assignment for those dates.';

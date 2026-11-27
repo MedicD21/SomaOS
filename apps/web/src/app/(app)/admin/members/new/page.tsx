@@ -1,3 +1,4 @@
+import { isPermission } from '@soma/auth';
 import { localDateOf, type Validity } from '@soma/schedule-engine';
 import { Forbidden } from '@/components/forbidden';
 import { check, getRequestContext, hasAny, t, withCtxDb } from '@/server/context';
@@ -23,8 +24,9 @@ export default async function NewMemberPage() {
       where ou.status = 'active' order by ou.path`)],
     shifts: [...(await tx<{ id: string; label: string }[]>`select id, label from shifts order by sort, label`)],
     roles: can.roles
-      ? [...(await tx<{ id: string; key: string; label: string; description: string | null; n: number }[]>`
-          select r.id, r.key, r.label, r.description, (select count(*)::int from role_permissions rp where rp.role_id = r.id) as n
+      ? [...(await tx<{ id: string; key: string; label: string; description: string | null; permissions: string[] }[]>`
+          select r.id, r.key, r.label, r.description,
+                 coalesce((select array_agg(rp.permission) from role_permissions rp where rp.role_id = r.id), '{}') as permissions
           from roles r order by r.label`)]
       : [],
     types: can.credentials
@@ -38,7 +40,10 @@ export default async function NewMemberPage() {
     ranks: data.ranks.map((r) => ({ value: r.id, label: r.label })),
     units: data.units.map((u) => ({ value: u.id, label: `${u.name} (${u.type})` })),
     shifts: data.shifts.map((s) => ({ value: s.id, label: s.label })),
-    roles: data.roles.map((r) => ({ value: r.id, label: r.label, key: r.key, hint: r.description ?? `${r.n} permission${r.n === 1 ? '' : 's'}` })),
+    // Only roles the caller could grant: the database refuses a role with a permission they do not hold department-wide.
+    roles: data.roles
+      .filter((r) => r.permissions.every((p) => isPermission(p) && check(ctx, p).allowed))
+      .map((r) => ({ value: r.id, label: r.label, key: r.key, hint: r.description ?? `${r.permissions.length} permission${r.permissions.length === 1 ? '' : 's'}` })),
     credentialTypes: data.types.map((ty) => ({ value: ty.id, label: ty.label, validity: ty.validity })),
     customFields: data.defs.map((f) => ({ key: f.key, label: f.label, type: f.type, required: f.required, options: f.options })),
     can,
