@@ -49,6 +49,8 @@ export const SETUP_PROBES: Record<string, Probe> = {
   '/admin/checklists': (tx) => exists(tx`select count(*)::int as n from checklist_templates`),
   '/admin/inventory': (tx) => exists(tx`select count(*)::int as n from items`),
   '/admin/custody': (tx) => exists(tx`select count(*)::int as n from cs_items`),
+  '/admin/documents': (tx) => exists(tx`select count(*)::int as n from document_folders where archived_at is null`),
+  '/admin/sogs': (tx) => exists(tx`select count(*)::int as n from documents where kind in ('sog', 'policy') and archived_at is null`),
 };
 
 export type ItemStatus = { status: SetupStatus | null; detail: string | null };
