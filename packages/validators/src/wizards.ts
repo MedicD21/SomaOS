@@ -85,3 +85,22 @@ export const departmentBasicsStepSchema = z.object({
 export const departmentModulesStepSchema = z.object({
   modules: z.array(z.enum(MODULE_KEYS)).default([]),
 });
+
+// Leave setup -------------------------------------------------------------------------------
+// The leave setup steps embed the existing leave forms (they save as you go), so each step only
+// checks that its section has what the next step needs. Counts come from the page's context.
+
+const needs = (ok: boolean, message: string) =>
+  z.looseObject({}).superRefine((_v, ctx) => {
+    if (!ok) ctx.addIssue({ code: 'custom', path: [], message });
+  });
+
+/** Banks step: at least one active leave bank. */
+export const leaveSetupBanksStepSchema = (activeBanks: number) => needs(activeBanks > 0, 'Add at least one leave bank');
+
+/** Leave types step: at least one active leave type. */
+export const leaveSetupTypesStepSchema = (activeTypes: number) => needs(activeTypes > 0, 'Add at least one leave type');
+
+/** Policies step: every active bank has a saved draft or an approved accrual policy. */
+export const leaveSetupPoliciesStepSchema = (banksWithoutPolicy: string[]) =>
+  needs(banksWithoutPolicy.length === 0, `Save a policy for: ${banksWithoutPolicy.join(', ')}`);

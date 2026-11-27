@@ -57,8 +57,12 @@ function describeEarn(e: EarnRule): string {
     case 'per_period':
       return `${num(e.hours)} h each period.`;
     case 'per_hours_worked':
-      return `${num(e.earnHours)} h for every ${num(e.perHours)} h worked.`;
+      return e.basis === 'paid_status'
+        ? `${num(e.earnHours)} h for every ${num(e.perHours)} h in paid status (worked plus paid leave).`
+        : `${num(e.earnHours)} h for every ${num(e.perHours)} h worked.`;
     case 'annual_front_load':
+      if (e.on === 'anniversary') return `${num(e.hours)} h credited on each hire anniversary.`;
+      if (e.on && e.on !== '01-01') return `${num(e.hours)} h credited each year on ${e.on} (MM-DD).`;
       return `${num(e.hours)} h credited at the start of each year.`;
     case 'manual':
       return 'no automatic accrual; balances are changed by hand.';
@@ -73,6 +77,7 @@ export function describeAccrualPolicy(p: AccrualPolicy): string[] {
       : `Accrual is calculated every ${plural(p.period.days, 'day')} (starting ${p.period.anchor}).`,
   );
   for (const t of p.tiers) lines.push(`From ${plural(t.fromYears, 'year')} of service: ${describeEarn(t.earn)}`);
+  for (const g of p.anniversaryGrants ?? []) lines.push(`On completing ${plural(g.years, 'year')} of service: a one-off ${num(g.hours)} h.`);
   lines.push(p.cap === null ? 'There is no balance cap.' : `Earning stops when the balance reaches ${num(p.cap)} h.`);
   lines.push(
     p.waitingPeriodDays > 0
@@ -90,6 +95,14 @@ export function describeAccrualPolicy(p: AccrualPolicy): string[] {
     lines.push(`On ${p.carryover.resetOn}, the whole balance carries over.`);
   } else {
     lines.push(`On ${p.carryover.resetOn}, any balance above ${num(p.carryover.max)} h is forfeited.`);
+  }
+  const age = p.carryover.maxAgeYears ?? null;
+  if (age !== null && age > 0) {
+    lines.push(
+      p.carryover.ageExpiryNeedsApproval
+        ? `Hours still unused ${plural(age, 'year')} after they were earned (oldest first) are held for a leave manager to expire or keep.`
+        : `Hours still unused ${plural(age, 'year')} after they were earned (oldest first) expire.`,
+    );
   }
   return lines;
 }

@@ -1,5 +1,5 @@
-import type { AccrualFacts, AccrualPolicy, Period } from './accrual';
-import { accrualPeriods, earnForPeriod, yearEndCarryover } from './accrual';
+import type { AccrualFacts, AccrualPolicy, LedgerMovement, Period } from './accrual';
+import { accrualPeriods, addYears, ageExpiry, earnForPeriod, yearEndCarryover } from './accrual';
 import type { ShiftPattern } from './pattern';
 import { expandPattern } from './pattern';
 import type { LeaveSegment, PayResult, PayRules, WorkSegment, WorkType } from './pay';
@@ -54,12 +54,14 @@ export function projectAccrual(
   facts: AccrualFacts,
   from: IsoDate,
   count: number,
-  opts: { hoursWorkedPerPeriod?: number } = {},
+  opts: { hoursWorkedPerPeriod?: number; hoursPaidLeavePerPeriod?: number; balanceEarnedOn?: IsoDate } = {},
 ): AccrualProjectionRow[] {
   const horizon = addDays(from, (policy.period.kind === 'monthly' ? 31 : policy.period.days) * (count + 1));
   const periods = accrualPeriods(policy.period, from, horizon).slice(0, count);
   const rows: AccrualProjectionRow[] = [];
   let balance = facts.balance;
+  // Ledger movements for the age rule: the starting balance is one lot (earned on balanceEarnedOn, default `from`).
+  const movements: LedgerMovement[] = balance !== 0 ? [{ date: opts.balanceEarnedOn ?? from, hours: balance }] : [];
   periods.forEach((period, i) => {
     let expired = 0;
     const prev = periods[i - 1];
@@ -71,17 +73,33 @@ export function projectAccrual(
           const r = yearEndCarryover(policy, balance);
           expired += r.expired;
           balance = r.carried;
+          if (r.expired > 0) movements.push({ date: reset, hours: -r.expired });
           explain.push(...r.explain.map((e) => e.message));
         }
       }
     }
     const e = earnForPeriod(
       policy,
-      { ...facts, balance, hoursWorked: opts.hoursWorkedPerPeriod ?? facts.hoursWorked },
+      {
+        ...facts,
+        balance,
+        hoursWorked: opts.hoursWorkedPerPeriod ?? facts.hoursWorked,
+        hoursPaidLeave: opts.hoursPaidLeavePerPeriod ?? facts.hoursPaidLeave ?? 0,
+      },
       period,
     );
+    const lastDay = addDays(period.endExclusive, -1);
     balance = round2(balance + e.hours);
+    if (e.hours > 0) movements.push({ date: lastDay, hours: e.hours });
     explain.push(...e.explain.map((x) => x.message));
+    // Hours past the maximum age expire at the end of the period (the worker does the same).
+    const aged = ageExpiry(policy, movements, lastDay);
+    if (aged.expired > 0) {
+      expired += aged.expired;
+      balance = round2(balance - aged.expired);
+      movements.push({ date: lastDay, hours: -aged.expired });
+      explain.push(...aged.explain.map((x) => x.message));
+    }
     rows.push({
       period,
       hours: e.hours,
@@ -92,6 +110,12 @@ export function projectAccrual(
     });
   });
   return rows;
+}
+
+/** How many accrual periods start within the year from `from` (12 monthly, 26 or 27 two-week periods). */
+export function periodsInAYear(period: AccrualPolicy['period'], from: IsoDate): number {
+  const end = addYears(from, 1);
+  return accrualPeriods(period, from, end).filter((p) => p.start < end).length;
 }
 
 export type PatternComparison = {
