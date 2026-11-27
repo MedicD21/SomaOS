@@ -147,6 +147,35 @@ export async function applyTemplate(
                     ${r.requiredHours}, ${tx.json(r.window as never)}, make_date(extract(year from current_date)::int + 1, 1, 1)
              where not exists (select 1 from training_requirements where tenant_id = ${tenantId} and label = ${r.label})`;
   }
+  // CE renewal examples (idempotent): buckets, EXAMPLE draft profiles with every hour figure blank, example course credit.
+  if (tr.ce) {
+    const labels = new Map(tr.ce.buckets.map((b) => [b.key, b.label]));
+    for (const b of tr.ce.buckets) {
+      await tx`insert into ce_buckets (tenant_id, key, label, kind) values (${tenantId}, ${b.key}, ${b.label}, ${b.kind})
+               on conflict (tenant_id, key) do nothing`;
+    }
+    for (const p of tr.ce.profiles) {
+      const rules = {
+        totalHours: null,
+        components: p.components.map((c) => ({
+          key: c.key, label: labels.get(c.key) ?? c.key, hours: null,
+          topics: (c.topics ?? []).map((t) => ({ key: t, label: labels.get(t) ?? t, hours: null })),
+        })),
+        caps: [],
+        overflow: p.overflow,
+      };
+      await tx`insert into ce_profiles (tenant_id, key, label, credential_type_id, version, rules, is_example, notes)
+               select ${tenantId}, ${p.key}, ${p.label}, ct.id, 1, ${tx.json(rules as never)}, true, ${p.notes}
+               from credential_types ct where ct.tenant_id = ${tenantId} and ct.key = ${p.credentialTypeKey}
+                 and not exists (select 1 from ce_profiles where tenant_id = ${tenantId} and key = ${p.key})`;
+    }
+    for (const c of tr.ce.courseCredits) {
+      await tx`insert into ce_course_credits (tenant_id, course_id, component_key, topic_key)
+               select ${tenantId}, co.id, ${c.component}, ${c.topic} from training_courses co
+               where co.tenant_id = ${tenantId} and co.key = ${c.courseKey}
+                 and not exists (select 1 from ce_course_credits x where x.course_id = co.id)`;
+    }
+  }
   await tx`update tenant_settings set enabled_modules = ${template.enabledModules}
            where tenant_id = ${tenantId} and enabled_modules = '{}'`;
 

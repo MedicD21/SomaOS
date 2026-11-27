@@ -173,4 +173,24 @@ describe('training templates', () => {
       for (const r of t.training.requirements) expect(cats.has(r.categoryKey), r.label).toBe(true);
     }
   });
+
+  it('CE examples are labelled EXAMPLE, reference known buckets, credential types and courses', () => {
+    for (const t of Object.values(TEMPLATES)) {
+      const ce = t.training.ce;
+      if (!ce) continue;
+      const buckets = new Map(ce.buckets.map((b) => [b.key, b.kind]));
+      const types = new Set(t.credentialTypes.map((c) => c.key));
+      for (const p of ce.profiles) {
+        expect(p.label, p.key).toMatch(/^EXAMPLE/);
+        expect(p.notes).toMatch(/not verified/);
+        expect(types.has(p.credentialTypeKey), p.key).toBe(true);
+        for (const c of p.components) {
+          expect(buckets.get(c.key), c.key).toBe('component');
+          for (const topic of c.topics ?? []) expect(buckets.get(topic), topic).toBe('topic');
+        }
+      }
+      const courses = new Set(t.training.courses.map((c) => c.key));
+      for (const c of ce.courseCredits) expect(courses.has(c.courseKey), c.courseKey).toBe(true);
+    }
+  });
 });
