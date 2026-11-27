@@ -2,6 +2,10 @@ import 'server-only';
 import type { Permission } from '@soma/auth';
 import type { RequestContext } from './context';
 import { hasAny, t } from './context';
+import { ADMIN_ITEMS, visibleAdminSections, type AdminLink, type AdminSection, type AdminViewer } from '@/lib/admin-registry';
+
+export { ADMIN_GROUPS, ADMIN_ITEMS } from '@/lib/admin-registry';
+export type { AdminNavItem, AdminSection } from '@/lib/admin-registry';
 
 export type NavItem = { href: string; label: string; module: string; anyOf?: Permission[] };
 
@@ -30,33 +34,9 @@ export const NAV: NavItem[] = [
     href: '/admin',
     label: 'Admin',
     module: 'admin',
-    anyOf: ['admin.tenant.manage', 'admin.org.manage', 'admin.members.view', 'admin.roles.manage', 'admin.audit.view', 'admin.custom_fields.manage', 'scheduling.config.manage', 'leave.manage', 'pay.manage', 'forms.manage', 'inventory.asset.manage', 'inventory.check.manage', 'inventory.stock.manage', 'custody.manage', 'training.course.manage'],
+    // Anyone who can see at least one admin page.
+    anyOf: [...new Set(ADMIN_ITEMS.flatMap((i) => i.anyOf))],
   },
-];
-
-/** Admin section sub-navigation; each entry is shown only to holders of its permission. */
-export const ADMIN_NAV: (NavItem & { anyOf: Permission[] })[] = [
-  { href: '/admin/settings', label: 'Settings', module: 'admin', anyOf: ['admin.tenant.manage'] },
-  { href: '/admin/org', label: 'Org structure', module: 'admin', anyOf: ['admin.org.manage'] },
-  { href: '/admin/ranks', label: 'Ranks', module: 'admin', anyOf: ['admin.org.manage'] },
-  { href: '/admin/shifts', label: 'Shifts', module: 'admin', anyOf: ['admin.org.manage'] },
-  { href: '/admin/members', label: 'Members', module: 'admin', anyOf: ['admin.members.view'] },
-  { href: '/admin/custom-fields', label: 'Custom fields', module: 'admin', anyOf: ['admin.custom_fields.manage'] },
-  { href: '/admin/roles', label: 'Roles', module: 'admin', anyOf: ['admin.roles.manage'] },
-  { href: '/admin/grants', label: 'Grants', module: 'admin', anyOf: ['admin.roles.manage'] },
-  { href: '/admin/scheduling/patterns', label: 'Shift patterns', module: 'scheduling', anyOf: ['scheduling.config.manage'] },
-  { href: '/admin/scheduling/seats', label: 'Seats', module: 'scheduling', anyOf: ['scheduling.config.manage'] },
-  { href: '/admin/scheduling/staffing', label: 'Staffing rules', module: 'scheduling', anyOf: ['scheduling.config.manage'] },
-  { href: '/admin/scheduling/credential-types', label: 'Credential types', module: 'scheduling', anyOf: ['scheduling.config.manage'] },
-  { href: '/admin/leave', label: 'Leave', module: 'leave', anyOf: ['leave.manage'] },
-  { href: '/admin/pay', label: 'Pay', module: 'pay', anyOf: ['pay.manage'] },
-  { href: '/admin/form-definitions', label: 'Form builder', module: 'forms', anyOf: ['forms.manage'] },
-  { href: '/admin/training', label: 'Training', module: 'training', anyOf: ['training.course.manage'] },
-  { href: '/admin/assets', label: 'Asset types', module: 'inventory', anyOf: ['inventory.asset.manage'] },
-  { href: '/admin/checklists', label: 'Checklists', module: 'inventory', anyOf: ['inventory.check.manage'] },
-  { href: '/admin/inventory', label: 'Items and locations', module: 'inventory', anyOf: ['inventory.stock.manage'] },
-  { href: '/admin/custody', label: 'Custody', module: 'custody', anyOf: ['custody.manage'] },
-  { href: '/admin/audit', label: 'Audit log', module: 'admin', anyOf: ['admin.audit.view'] },
 ];
 
 export function visibleNav(ctx: RequestContext, items: NavItem[] = NAV): NavItem[] {
@@ -66,9 +46,21 @@ export function visibleNav(ctx: RequestContext, items: NavItem[] = NAV): NavItem
     .map((i) => ({ ...i, label: t(ctx, `nav.${i.href}`, i.label) }));
 }
 
-/** Admin sub-navigation the caller may see: module enabled (admin is always on) and permission held. */
-export function visibleAdminNav(ctx: RequestContext): (NavItem & { anyOf: Permission[] })[] {
-  return ADMIN_NAV.filter((i) => i.module === 'admin' || ctx.tenant.enabledModules.includes(i.module)).filter((i) =>
-    i.anyOf.some((p) => hasAny(ctx, p)),
-  );
+/** The caller as the admin registry sees them: enabled modules, permissions held, terminology. */
+export function adminViewer(ctx: RequestContext): AdminViewer {
+  return {
+    enabledModules: ctx.tenant.enabledModules,
+    has: (p) => hasAny(ctx, p),
+    term: (key, fallback) => t(ctx, key, fallback),
+  };
+}
+
+/** Grouped admin navigation the caller may see (see src/lib/admin-registry.ts). */
+export function visibleAdminSectionsFor(ctx: RequestContext): AdminSection[] {
+  return visibleAdminSections(adminViewer(ctx));
+}
+
+/** Flat list of the admin links the caller may see, in display order. */
+export function visibleAdminNav(ctx: RequestContext): AdminLink[] {
+  return visibleAdminSectionsFor(ctx).flatMap((g) => g.items);
 }

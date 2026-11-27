@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { sql } from './db';
-import { expectAccessible, login, loginAdmin } from './helpers';
+import { expectAccessible, login, loginAdmin, openAdminNavItem } from './helpers';
 
 // Runs after scheduling.spec.ts (file order): the pattern change below moves shift start
 // times from 7 days out, which the earlier roster tests do not expect.
@@ -60,7 +60,7 @@ test('admin configures a seat and a credential, then the roster reflects it', as
 
   // 1. Credential type.
   await page.goto('/admin');
-  await page.getByRole('navigation', { name: 'Admin' }).getByRole('link', { name: 'Credential types' }).click();
+  await openAdminNavItem(page, 'Scheduling', 'Credential types');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Credential types');
   const addType = page.getByRole('form', { name: 'Add credential type' });
   await addType.getByLabel('Label').fill('Hazmat');
@@ -73,7 +73,7 @@ test('admin configures a seat and a credential, then the roster reflects it', as
   await expectAccessible(page);
 
   // 2. Seat on Engine 1 requiring hazmat.
-  await page.getByRole('navigation', { name: 'Admin' }).getByRole('link', { name: 'Seats' }).click();
+  await openAdminNavItem(page, 'Scheduling', 'Seats');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Seats');
   const addSeat = page.getByRole('form', { name: 'Add seat' });
   await addSeat.getByLabel('Unit').selectOption({ label: 'Engine 1' });
@@ -172,7 +172,7 @@ test('pattern change takes effect from its date', async ({ page }) => {
   const switchDate = addDays(today(), 7);
   await loginAdmin(page);
   await page.goto('/admin');
-  await page.getByRole('navigation', { name: 'Admin' }).getByRole('link', { name: 'Shift patterns' }).click();
+  await openAdminNavItem(page, 'Scheduling', 'Shift patterns');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Shift patterns');
   const versions = page.getByRole('table', { name: 'Pattern versions' });
   await expect(versions.getByRole('row', { name: /v1/ })).toContainText('approved');

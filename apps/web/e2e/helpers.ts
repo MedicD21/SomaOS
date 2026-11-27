@@ -29,3 +29,11 @@ export async function loginAdmin(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Verify' }).click();
   await expect(page).toHaveURL('/');
 }
+
+/** Opens an admin page from the grouped admin sidebar, expanding its group first when it is collapsed. */
+export async function openAdminNavItem(page: Page, group: string, item: string): Promise<void> {
+  const nav = page.getByRole('navigation', { name: 'Admin' });
+  const toggle = nav.getByRole('button', { name: group, exact: true });
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  await nav.getByRole('link', { name: item, exact: true }).click();
+}
