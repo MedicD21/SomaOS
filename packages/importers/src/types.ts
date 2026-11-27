@@ -56,6 +56,8 @@ export type ImportTarget<Refs = unknown> = {
   description: string;
   /** Needed department-wide to import (and to see the import); checked again in SQL for every row. */
   permission: Permission;
+  /** Further permissions every row needs department-wide (e.g. reading existing records to find duplicates). */
+  alsoNeeds?: readonly Permission[];
   /** Module that must be on; 'admin' is always on. */
   module: string;
   fields: readonly ImportField[];

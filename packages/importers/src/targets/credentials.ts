@@ -32,6 +32,8 @@ const credentialTarget: ImportTarget<Refs> = {
   label: 'Credentials',
   description: "Record members' certifications and licences. Expiry dates are calculated from the credential type.",
   permission: 'credentials.manage',
+  // Finding a credential already recorded reads member_credentials, which needs credentials.view.
+  alsoNeeds: ['credentials.view'],
   module: 'admin',
   matchAnyOf: ['employeeNumber', 'email'],
   matchHelp: 'Each row is matched to a member by employee number or email. A credential of the same type issued on the same date is skipped; a newer one is added as a renewal.',
@@ -79,18 +81,19 @@ const credentialTarget: ImportTarget<Refs> = {
       select validity from credential_types where id = ${v.type_id as string} and tenant_id = app.tenant_id() and status = 'active'`;
     if (!type || !memberId) throw new Error('That credential type is not available.');
     const expiresOn = credentialExpiry(type.validity, v.issued_on as string);
-    const [row] = await tx<{ id: string }[]>`
-      insert into member_credentials (tenant_id, member_id, type_id, number, issued_on, expires_on)
-      values (app.tenant_id(), ${memberId}, ${v.type_id as string}, ${(v.number ?? null) as string | null}, ${v.issued_on as string}, ${expiresOn})
-      returning id`;
-    return { status: 'created', entityId: row!.id, before: null, after: { status: 'active', expires_on: expiresOn }, message: expiresOn ? `Expires ${expiresOn}` : 'Does not expire' };
+    // The id is chosen here rather than RETURNed: reading credentials back needs credentials.view.
+    const id = crypto.randomUUID();
+    await tx`
+      insert into member_credentials (id, tenant_id, member_id, type_id, number, issued_on, expires_on)
+      values (${id}, app.tenant_id(), ${memberId}, ${v.type_id as string}, ${(v.number ?? null) as string | null}, ${v.issued_on as string}, ${expiresOn})`;
+    return { status: 'created', entityId: id, before: null, after: { status: 'active', expires_on: expiresOn }, message: expiresOn ? `Expires ${expiresOn}` : 'Does not expire' };
   },
 
   async undo(tx, row) {
     if (row.status !== 'created') return { status: 'undo_skipped', message: 'Nothing to undo.' };
     const done = await tx`update member_credentials set status = 'revoked'
-                          where id = ${row.entityId} and tenant_id = app.tenant_id() and status = 'active' returning id`;
-    return done.length
+                          where id = ${row.entityId} and tenant_id = app.tenant_id() and status = 'active'`;
+    return done.count
       ? { status: 'undone', message: 'Credential revoked (credentials are never deleted).' }
       : { status: 'undo_skipped', message: 'Already revoked.' };
   },

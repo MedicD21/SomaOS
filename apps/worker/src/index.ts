@@ -7,6 +7,7 @@ import { credentialExpiryScan, ensureScanJob, nextScanTime } from './jobs/creden
 import { ensureAccrualJob, runAccruals } from './jobs/leave-accrual';
 import { ensureReadingReminderJob, sendReadingReminders } from './jobs/reading-reminders';
 import { ensureTrainingReminderJob, sendTrainingReminders } from './jobs/training-reminders';
+import { CSV_IMPORT_KIND, CSV_IMPORT_UNDO_KIND, runCsvImport, runCsvImportUndo } from './jobs/csv-import';
 import { runOnce, type Handlers } from './runner';
 
 const env = (k: string): string => {
@@ -33,6 +34,8 @@ const handlers: Handlers = {
   'leave-accrual': async () => void (await runAccruals(sql, new Date())),
   'reading-reminders': async () => void (await sendReadingReminders(sql, new Date())),
   'training-reminders': async () => void (await sendTrainingReminders(sql, new Date())),
+  [CSV_IMPORT_KIND]: (p) => runCsvImport(sql, p),
+  [CSV_IMPORT_UNDO_KIND]: (p) => runCsvImportUndo(sql, p),
 };
 
 // Bootstrap the self-rescheduling daily scan (no-op when one is already pending).

@@ -117,6 +117,9 @@ importers:
 
   apps/worker:
     dependencies:
+      '@soma/importers':
+        specifier: workspace:*
+        version: link:../../packages/importers
       '@soma/schedule-engine':
         specifier: workspace:*
         version: link:../../packages/schedule-engine
