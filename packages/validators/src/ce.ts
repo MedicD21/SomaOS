@@ -60,15 +60,17 @@ export const ceRulesSchema = z
   });
 export type CeRulesInput = z.infer<typeof ceRulesSchema>;
 
+/** A JSON-encoded form field (the structured editors post their state this way). Unreadable JSON fails with `message`. */
 const jsonField = <T extends z.ZodType>(s: T, message: string) =>
-  z.preprocess((v) => {
+  z.preprocess((v, ctx) => {
     if (typeof v !== 'string') return v;
     try {
-      return JSON.parse(v);
+      return JSON.parse(v) as unknown;
     } catch {
-      return undefined;
+      ctx.addIssue({ code: 'custom', message });
+      return z.NEVER;
     }
-  }, s, message);
+  }, s);
 
 /** The profile form: rules arrive as JSON from the editor. */
 export const ceProfileSchema = z
