@@ -1,7 +1,9 @@
 'use server';
-import { csItemSchema, csLocationSchema, csLotSchema, csRecallSchema } from '@soma/validators';
+import { csItemSchema, csLocationSchema, csLotSchema, csRecallSchema, custodyPolicySchema } from '@soma/validators';
+import type { WizardCommitResult } from '@/components/wizard/types';
 import type { ActionResult } from '@/server/actions';
-import { runScoped, zodFieldErrors } from '@/server/actions';
+import { runAdmin, runScoped, zodFieldErrors } from '@/server/actions';
+import { saveModulePolicy } from '@/server/module-policies';
 
 const MAN = ['custody.manage'] as const;
 const f = (form: FormData, k: string) => form.get(k) ?? undefined;
@@ -44,6 +46,23 @@ export async function recallCsLot(_prev: ActionResult, form: FormData): Promise<
     await tx`select app.flag_cs_lot_recall(${v.lotId}::uuid, ${v.note})`;
     return 'Lot flagged as recalled. It can no longer be received, moved or administered.';
   });
+}
+
+/**
+ * Controlled-substance setup commit: saves the department's count, witness and seal rules as the
+ * custody policy. A record of policy only; the custody ledger functions keep their own fixed rules.
+ */
+export async function saveCustodyPolicyFromWizard(data: { counts?: Record<string, unknown>; witness?: Record<string, unknown>; seals?: Record<string, unknown> }): Promise<WizardCommitResult> {
+  const parsed = custodyPolicySchema.safeParse({ counts: data.counts ?? {}, witness: data.witness ?? {}, seals: data.seals ?? {} });
+  if (!parsed.success) {
+    const i = parsed.error.issues[0]!;
+    return { ok: false, message: i.message, fieldErrors: { [i.path.join('.')]: i.message } };
+  }
+  const r = await runAdmin('custody.manage', null, async (tx) => {
+    await saveModulePolicy(tx, 'custody', parsed.data);
+    return 'Controlled-substance rules saved.';
+  });
+  return { ...r, href: '/admin/custody' };
 }
 
 export async function archiveCsLocation(id: string): Promise<ActionResult> {
