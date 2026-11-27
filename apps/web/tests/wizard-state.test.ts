@@ -15,7 +15,9 @@ import {
   progressPayload,
   reviewSections,
   setValue,
+  wizardFieldErrors,
 } from '@/components/wizard/state';
+import { toFormData } from '@/components/wizard/form-data';
 import type { WizardDefinition } from '@/components/wizard/types';
 
 type Ctx = { canGrant: boolean; defaultShift: string };
@@ -148,6 +150,30 @@ describe('wizard state', () => {
     expect(r.current).toBe('shift');
     expect(r.errors).toEqual({ shift: 'That shift was archived' });
     expect(applyServerErrors(def, ctx, s, { other: 'x' })).toMatchObject({ current: REVIEW, errors: { other: 'x' } });
+  });
+
+  it('words zod errors for people and keeps a schema\'s own messages', () => {
+    const schema = z.object({
+      name: z.string(),
+      code: z.string().min(3),
+      when: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD'),
+      kind: z.enum(['a', 'b']),
+      tags: z.array(z.string()).max(1),
+    });
+    const r = schema.safeParse({ code: 'x', when: 'soon', kind: 'c', tags: ['1', '2'] });
+    expect(wizardFieldErrors(r.error!.issues)).toEqual({
+      name: 'Required',
+      code: 'Use at least 3 characters',
+      when: 'Use YYYY-MM-DD',
+      kind: 'Choose one of the options',
+      tags: 'Choose at most 1',
+    });
+  });
+
+  it('builds FormData for existing server actions', () => {
+    const f = toFormData({ name: 'Station 9', parentId: '', modules: ['leave', 'pay'], required: true, acting: false, none: null });
+    expect([...f.entries()]).toEqual([['name', 'Station 9'], ['parentId', ''], ['modules', 'leave'], ['modules', 'pay'], ['required', 'on']]);
+    expect(() => toFormData({ nested: { a: 1 } })).toThrow(/flatten/);
   });
 
   it('rejects broken definitions', () => {
