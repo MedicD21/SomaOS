@@ -199,7 +199,8 @@ Run `pnpm db:reset` before `pnpm test:db` if you have just run the end-to-end su
 in the demo department, and a few database tests expect a freshly seeded database. CI uses a separate database per job.
 
 ## Onboarding a new member
-1. An admin adds the member (with an email) and clicks **Send sign-in invitation** on their page. This queues an
+1. An admin adds the member with the **Add a member** wizard (Admin → People → Members → Add a member), giving an email and
+   ticking the invitation on its last step, or later clicks **Send sign-in invitation** on the member's page. This queues an
    `invite-member` job and an invitation record; nothing is linked to any account yet.
 2. The worker emails the invitee. A **new** email gets Supabase's invitation link; an email that already has an account
    gets a notice to sign in and accept at `/invites`.
@@ -716,3 +717,133 @@ NinthBrain importer, competency programs and task books, instructor qualificatio
 
 ### Tests
 `packages/db/tests/training-{catalog,sessions,roster}.test.ts`, `packages/schedule-engine/tests/training.test.ts`, `packages/validators/tests/training.test.ts`, `apps/worker/tests/db/training-reminders.test.ts`, `apps/web/tests/db/training.test.ts`, `apps/web/e2e/training.spec.ts`.
+
+## Wizards and admin navigation
+
+Plan: `docs/superpowers/plans/2026-11-28-admin-wizards-foundation.md`. Pages: `/admin` (setup overview), `/admin/setup`
+(department setup), `/admin/members/new` (add a member).
+
+Admin pages are grouped in a sidebar (Department, People, Scheduling, Time, pay and leave, Training, Documents and forms,
+Inventory and assets, Controlled substances, Compliance). `/admin` shows every group as a card with each page's setup
+status and a **Continue setup** link. Configuration is guided: a wizard walks one section at a time, validates each step,
+shows a review and saves through the same server actions as the plain pages. Progress is saved after every step
+(`setup_progress`), so people can stop and resume.
+
+### Pieces
+| What | Where |
+|---|---|
+| Nav registry (groups, items) | `apps/web/src/lib/admin-registry.ts` (`ADMIN_GROUPS`, `ADMIN_ITEMS`, `visibleAdminSections`) |
+| Sidebar | `apps/web/src/components/admin-nav.tsx`; server wrapper `visibleAdminSectionsFor(ctx)` in `src/server/nav.ts` |
+| Setup status probes | `apps/web/src/server/setup-status.ts` (`SETUP_PROBES`, keyed by href) |
+| Wizard framework | `apps/web/src/components/wizard/` (`Wizard`, `WizardDefinition`, `WizardStep`, `StepProps`, fields, `toFormData`) |
+| Wizard registry (permission, page, progress scope) | `apps/web/src/components/wizard/registry.ts` (`WIZARDS`) |
+| Progress server actions | `apps/web/src/app/(app)/admin/wizard-actions.ts`; loader `loadWizardProgress` in `src/server/wizard-progress.ts` |
+| Progress table and functions | `supabase/migrations/20261128000100_setup_progress.sql` |
+| Step schemas | `packages/validators/src/wizards.ts` |
+| Reference wizards | `admin/members/new/add-member-wizard.tsx`, `admin/setup/department-setup-wizard.tsx` |
+
+### Recipe: add an admin page to the navigation
+1. Build the page under `apps/web/src/app/(app)/admin/<path>/page.tsx` with its own permission check (the nav only hides
+   links; the page and the database still enforce).
+2. Append one line at the end of its group's block in `ADMIN_ITEMS`:
+   ```ts
+   { group: 'time-pay-leave', href: '/admin/holidays', label: 'Holidays', description: 'Paid holidays and how they are paid.',
+     anyOf: ['pay.manage'], module: 'pay' },
+   ```
+   Add `wizard: '<key>'` when the page has a guided flow, `term: 'shifts'` to follow the department's own word.
+   A new group goes in `AdminGroupKey` and `ADMIN_GROUPS` (display order).
+3. Optional: a setup-status probe in `SETUP_PROBES`, keyed by the same href, returning `'done'` once something is
+   configured (`exists(...)`) or `config(tx, '<kind>')` for versioned config (draft = in progress, approved = done).
+4. `pnpm -F @soma/web test` (`tests/admin-registry.test.ts`) fails on a duplicate href, an unknown permission or wizard,
+   a missing `page.tsx`, or an admin page directory that is not in the registry.
+5. E2E: groups start collapsed except the current page's group. Open a page with
+   `openAdminNavItem(page, 'Time, pay and leave', 'Holidays')` from `e2e/helpers.ts`, or `page.goto` it.
+
+### Recipe: add a wizard
+1. **Register it** in `WIZARDS` (`components/wizard/registry.ts`):
+   ```ts
+   'holiday-setup': { title: 'Holiday setup', href: '/admin/holidays/setup', permission: 'pay.manage', progress: 'department' },
+   ```
+   `progress: 'personal'` gives each user their own draft (use it for "add one X" wizards).
+2. **Step schemas** in `packages/validators/src/wizards.ts` (or the feature's validator file), with a test. Each validates
+   one step's values as the browser holds them (strings; `""` means none). Keep your own messages ("Required",
+   "Use YYYY-MM-DD"); zod's developer wording is rewritten for people.
+3. **Definition** in a client module next to the page (`'use client'`), as a module-level constant:
+   ```tsx
+   'use client';
+   import { holidayBasicsSchema } from '@soma/validators';
+   import { IDLE, Wizard, WizardText, toFormData, type SavedProgress, type StepProps, type WizardDefinition } from '@/components/wizard';
+   import { saveHoliday } from '../actions'; // an EXISTING (prev, FormData) server action
+
+   export type HolidayContext = { payCodes: { value: string; label: string }[] };
+
+   function Basics(p: StepProps<HolidayContext>) {
+     return <WizardText step={p} name="label" label="Holiday name" required hint="As it appears on timesheets." />;
+   }
+
+   export const holidayWizard: WizardDefinition<HolidayContext> = {
+     key: 'holiday-setup',
+     title: 'Holiday setup',
+     steps: [
+       {
+         key: 'basics', title: 'The holiday', description: 'Name and date.', help: 'Longer help text.',
+         schema: holidayBasicsSchema,
+         defaults: () => ({ label: '' }),
+         skipIf: (_data, ctx) => ctx.payCodes.length === 0, // optional
+         Component: Basics,
+         summary: (v) => [{ label: 'Name', value: String(v.label ?? '') }],
+       },
+     ],
+     review: { title: 'Review and save', description: 'What will be saved.', submitLabel: 'Save holiday' },
+     commit: (data) => saveHoliday(IDLE, toFormData({ label: data.basics?.label })),
+   };
+
+   export function HolidayWizard({ context, saved }: { context: HolidayContext; saved: SavedProgress }) {
+     return <Wizard definition={holidayWizard} context={context} saved={saved} exitHref="/admin/holidays" />;
+   }
+   ```
+4. **Page** (server component): check the permission, load the options the steps need into a serialisable `context`,
+   load saved progress, render the wizard:
+   ```tsx
+   const saved = await loadWizardProgress(ctx, 'holiday-setup');
+   return <HolidayWizard context={context} saved={saved} />;
+   ```
+5. **Writes** go only through existing server actions or SQL functions (RLS applies). Pick one style per step:
+   - *Collect, review, commit*: steps only collect; `commit` calls one server action. For several related rows, write
+     one action that does it in **one transaction** reusing shared helpers (see `addMemberFromWizard` and
+     `src/server/members.ts`). Return `fieldErrors` keyed `"<step>.<field>"` and the wizard sends the user back to that
+     step with the error shown.
+   - *Save as you go*: a step's `save(values, data, ctx)` runs after it validates (e.g. `saveSettings` in department
+     setup); a failed result keeps the user on the step.
+   - *Embed an existing form*: set `form: false` and render the page's existing `ActionForm` component in the step
+     (department setup's `AddUnitForm`, `SeatForm`, ...). The page re-renders after each save, so lists in `context`
+     update.
+6. **Link it**: set `wizard: '<key>'` on the registry item, and link to the wizard page from the plain page
+   (e.g. **Add a member** on `/admin/members`).
+7. **Tests**: schema tests in `packages/validators/tests`; e2e that walks the wizard and asserts on the resulting list
+   (the wizard is replaced by its done screen after success). Discard leftover drafts in `beforeAll`:
+   `update setup_progress set discarded_at = now() where wizard_key = '<key>' and completed_at is null and discarded_at is null`.
+
+### Rules the framework enforces
+- Next validates the current step; the step list only jumps to finished steps or the first unfinished one; every
+  active step is validated again before the commit; skipped steps' answers never reach the commit.
+- Focus moves to the step heading on every step change; errors are announced (`role="alert"`) and each invalid input has
+  `aria-invalid` and `aria-describedby` pointing at its message.
+- `setup_progress`: readable only by holders of the wizard's permission in the same department (personal drafts only by
+  their author); written only through `app.save_setup_progress`, `app.complete_setup_progress` and
+  `app.discard_setup_progress`; audited; rows are kept (discard marks them). The browser never chooses the permission.
+
+### Add a member (reference)
+Identity → rank and assignment → roles (only roles the caller may grant; whole department or their station) → credentials
+(expiry calculated from the type and previewed) → department fields → invitation → review. Saved in one transaction by
+`addMemberFromWizard`; certificates are attached on the done screen. Needs `admin.members.manage`; the roles step needs
+`admin.roles.manage` and the credentials step `credentials.manage` (each is skipped without it).
+
+### Department setup (reference)
+Basics (name, time zone, terminology) → modules → org structure → ranks → shifts and platoons → shift pattern (draft; approve
+it under Shift patterns after simulating) → credential types → seats → finish. Needs `admin.tenant.manage`; steps whose
+permission or module is missing are skipped.
+
+### Tests
+`packages/db/tests/setup-progress.test.ts`, `packages/validators/tests/wizards.test.ts`, `apps/web/tests/wizard-state.test.ts`,
+`apps/web/tests/admin-registry.test.ts`, `apps/web/e2e/admin-wizards.spec.ts`, `apps/web/e2e/admin-people.spec.ts`.
