@@ -60,6 +60,26 @@ describe('describePayRules', () => {
   it('describes a monthly pay period', () => {
     expect(describePayRules({ ...RULES, payPeriod: { kind: 'monthly' } })).toContain('Pay periods are calendar months.');
   });
+
+  it('describes leave overtime, comp extensions, add-ons, supplements and holidays', () => {
+    const lines = describePayRules({
+      ...RULES,
+      compTime: { mode: 'member_choice', multiplier: 1, bankKey: 'comp_time', useMultiplier: 1.5, useByDays: 180, cap: 160, payoutCode: 'cpo' },
+      leaveOvertime: { vac: { mode: 'scheduled_only', overtimePortionCode: 'vac_ot' }, sick: { mode: 'none' } },
+      adders: [{ key: 'act', label: 'Acting officer', code: 'act_p', amountPerHour: 2, workTypes: ['acting'], minConsecutiveHours: 6, includeInOvertimeRate: false }],
+      supplements: [{ key: 'cc', label: 'Critical care', code: 'cc', credentialType: 'critical_care', amountPerYear: 360, installments: 26 }],
+      holidays: { payCode: 'hol', defaultElection: 'comp', compFactor: 0.5, electionWindow: { kind: 'pay_period' } },
+    });
+    expect(lines).toContain('Comp time is paid at 1.5x when it is used or paid out.');
+    expect(lines).toContain('Comp time not used within 180 days of being earned expires, oldest first.');
+    expect(lines).toContain('The comp balance is capped at 160 h; overtime that would go above it is paid in cash.');
+    expect(lines).toContain('Members may ask to be paid out comp hours; approved payouts are paid under "cpo" when the pay period closes.');
+    expect(lines).toContain('Leave "vac" counts toward overtime that is part of the schedule, but not toward extra hours; the part above the threshold is paid at 1.5x under "vac_ot".');
+    expect(lines).toContain('Leave "sick" does not count toward overtime.');
+    expect(lines).toContain('Acting officer adds $2 an hour under "act_p" on acting shifts, after 6 consecutive hours; it is not included in the overtime rate.');
+    expect(lines).toContain('Critical care: $360 a year for holding "critical_care", paid as 26 installments under "cc".');
+    expect(lines).toContain('A choice counts only if it is made before the holiday’s pay period ends.');
+  });
 });
 
 const POLICY: AccrualPolicy = {
