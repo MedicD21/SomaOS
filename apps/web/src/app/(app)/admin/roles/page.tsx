@@ -1,4 +1,5 @@
 import { PERMISSIONS } from '@soma/auth';
+import { AdminOverview } from '@/components/admin-overview';
 import { Forbidden } from '@/components/forbidden';
 import { Card } from '@/components/ui/card';
 import { check, getRequestContext, withCtxDb } from '@/server/context';
@@ -19,9 +20,19 @@ export default async function RolesPage() {
   }
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold">Roles</h1>
-      <p className="text-muted">Roles bundle permissions. Give a role to a member on the Grants page, scoped to the whole department, part of the org, or themselves.</p>
-      <Card title="Add a role"><RoleForm groups={groups} /></Card>
+      <AdminOverview
+        title="Roles"
+        what="A role is a named bundle of permissions, such as Company Officer or Training Officer. A role does nothing until it is given to a member on the Grants page, for the whole department, part of it, or their own records."
+        facts={[{ label: 'Roles', value: String(roles.length) }]}
+        next={[
+          { href: '/admin/roles/new', label: 'Create a role step by step', primary: true },
+          { href: '/admin/grants', label: 'Give a role to a member' },
+        ]}
+      />
+      <details className="rounded-lg border border-line bg-surface p-4">
+        <summary className="cursor-pointer font-semibold">Advanced: add a role by picking permissions</summary>
+        <div className="mt-4"><RoleForm groups={groups} /></div>
+      </details>
       {roles.map((r) => (
         <Card key={r.id}>
           <h2 className="text-lg font-semibold">{r.label}</h2>
