@@ -152,10 +152,10 @@ export async function simulateAccrual(tx: Tx, input: AccrualSimInput): Promise<{
   };
 }
 
-export type PatternSimInput = { draft: ShiftPattern; today: string; tz: string; shiftKey: string; from: string | null; weeks: number };
+export type PatternSimInput = { draft: ShiftPattern; today: string; tz: string; shiftKey: string; from: string | null; weeks: number; patternKey?: string };
 
 export async function simulatePattern(tx: Tx, input: PatternSimInput): Promise<{ sim: PatternSim; summary: string }> {
-  const approvedRow = await approvedOn<unknown>(tx, 'schedule.pattern', 'default', input.today);
+  const approvedRow = await approvedOn<unknown>(tx, 'schedule.pattern', input.patternKey ?? 'default', input.today);
   const parsed = approvedRow ? shiftPatternSchema.safeParse(approvedRow.payload) : null;
   const approved = parsed?.success ? (parsed.data as ShiftPattern) : null;
   const from = input.from ?? input.today;
