@@ -96,6 +96,7 @@ export const ADMIN_ITEMS: readonly AdminNavItem[] = [
   { group: 'inventory', href: '/admin/assets', label: 'Asset types', description: 'Kinds of apparatus and equipment.', anyOf: ['inventory.asset.manage'], module: 'inventory' },
   { group: 'inventory', href: '/admin/checklists', label: 'Checklists', description: 'Rig checks and inspections.', anyOf: ['inventory.check.manage'], module: 'inventory' },
   { group: 'inventory', href: '/admin/inventory', label: 'Items and locations', description: 'Supplies, storerooms and par levels.', anyOf: ['inventory.stock.manage'], module: 'inventory' },
+  { group: 'inventory', href: '/admin/inventory/setup', label: 'Inventory setup', description: 'Step by step: locations, items, cabinets with PAR, kits, checklists and maintenance.', anyOf: ['inventory.stock.manage'], module: 'inventory', wizard: 'inventory-setup' },
 
   // Controlled substances
   { group: 'custody', href: '/admin/custody', label: 'Custody', description: 'Medications, lots and custody locations.', anyOf: ['custody.manage'], module: 'custody' },

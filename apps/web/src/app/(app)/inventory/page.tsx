@@ -3,6 +3,8 @@ import { Forbidden } from '@/components/forbidden';
 import { Card } from '@/components/ui/card';
 import { getRequestContext, hasAny, withCtxDb } from '@/server/context';
 import { loadItems, loadLevels, loadLocations, loadLowStock } from '@/server/inventory/stock';
+import { loadReorder, loadSupplyRequests } from '@/server/inventory/depth';
+import { CloseSupplyRequestForm } from './depth-forms';
 import { AdjustForm, ParForm, ReceiveForm, TransferForm, UseForm } from './forms';
 
 const num = (n: number) => String(Math.round(n * 1000) / 1000);
@@ -18,7 +20,8 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
   const data = await withCtxDb(ctx, async (tx) => {
     const locations = await loadLocations(tx);
     const location = locations.find((l) => l.id === sp.location) ?? locations[0] ?? null;
-    return { locations, location, items: await loadItems(tx), levels: location ? await loadLevels(tx, location.id) : [], low: await loadLowStock(tx) };
+    return { locations, location, items: await loadItems(tx), levels: location ? await loadLevels(tx, location.id) : [], low: await loadLowStock(tx),
+      requests: await loadSupplyRequests(tx), reorder: await loadReorder(tx) };
   });
   const itemName = new Map(data.items.map((i) => [i.id, `${i.name} (${i.unit})`]));
   const locName = new Map(data.locations.map((l) => [l.id, l.path]));
@@ -28,6 +31,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-bold">Inventory</h1>
+      <p><Link className="underline" href="/inventory/kits">Kits and bags</Link></p>
       <form method="get" aria-label="Choose location" className="flex flex-wrap items-end gap-3">
         <div>
           <label htmlFor="inv-location" className="block text-sm font-medium">Location</label>
@@ -75,6 +79,35 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
               <li key={`${l.locationId}-${l.itemId}`} className="rounded-lg border border-line bg-surface p-3 text-sm">
                 <span className="font-medium">{itemName.get(l.itemId)}</span> at {locName.get(l.locationId)}: {num(l.onHand)} of {num(l.par)} (short {num(l.shortBy)})
                 {l.critical && <span className="ml-2 font-semibold text-danger">Critical</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section aria-labelledby="requests">
+        <h2 id="requests" className="mb-3 text-lg font-semibold">Supply requests</h2>
+        <p className="mb-2 text-sm text-muted">Opened automatically when a cabinet check or kit inspection finds items below PAR. Filling a request does not move stock: receive or transfer as usual, then mark it filled.</p>
+        {data.requests.length === 0 ? <p>No open supply requests.</p> : (
+          <ul aria-label="Supply requests" className="space-y-3">
+            {data.requests.map((r) => (
+              <li key={r.id} className="space-y-2 rounded-lg border border-line bg-surface p-3 text-sm">
+                <p><span className="font-medium">{r.where ?? 'Department'}</span> · {r.requestedBy} · {r.requestedAt.toISOString().slice(0, 10)} · {r.source.replace('_', ' ')}{r.note ? ` · ${r.note}` : ''}</p>
+                <ul className="list-disc pl-5">{r.lines.map((l) => <li key={l.itemName}>{l.itemName}: {num(l.quantity)} {l.unit}</li>)}</ul>
+                {canManage && <CloseSupplyRequestForm id={r.id} />}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section aria-labelledby="reorder">
+        <h2 id="reorder" className="mb-3 text-lg font-semibold">Reorder list</h2>
+        {data.reorder.length === 0 ? <p>Nothing is at or below its reorder level.</p> : (
+          <ul aria-label="Reorder list" className="space-y-2">
+            {data.reorder.map((r) => (
+              <li key={`${r.locationId}-${r.itemId}`} className="rounded-lg border border-line bg-surface p-3 text-sm">
+                <span className="font-medium">{r.itemName}</span> at {locName.get(r.locationId)}: {num(r.onHand)} on hand (min {num(r.min)}) · order {num(r.orderQty)} {r.unit} to reach {num(r.max)}
               </li>
             ))}
           </ul>
