@@ -17,6 +17,13 @@ export type DepartmentTemplate = {
   credentialTypes: { key: string; label: string; validity: Validity; warnDays: number[] }[];
   /** Platoon keys in the payload are the template's shift keys. */
   schedulePattern: { key: string; payload: ShiftPattern } | null;
+  /**
+   * More patterns for units that start at another time (e.g. command units at 07:30), each seeded as a
+   * DRAFT under its own key. Optional; departments with one pattern leave it out.
+   */
+  additionalPatterns?: { key: string; label: string; payload: ShiftPattern }[];
+  /** Schedule groups (units sharing a pattern); `patternKey` names schedulePattern's or an additional pattern's key. */
+  scheduleGroups?: { key: string; label: string; patternKey: string; sort: number }[];
   /** Seeded as a DRAFT `staffing.rules` version; nothing is checked until an administrator approves it. */
   staffingRules: StaffingRules | null;
   inventory: InventoryTemplate;

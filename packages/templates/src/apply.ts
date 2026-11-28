@@ -49,6 +49,17 @@ export async function applyTemplate(
              from tenants t where t.id = ${tenantId}
              on conflict (tenant_id, kind, key, version) do nothing`;
   }
+  // Extra patterns are DRAFTS: an administrator simulates and approves each before it is used.
+  for (const p of template.additionalPatterns ?? []) {
+    await tx`insert into config_versions (tenant_id, kind, key, version, status, effective, payload, change_note)
+             values (${tenantId}, 'schedule.pattern', ${p.key}, 1, 'draft', tstzrange(null, null), ${tx.json(p.payload as never)},
+                     ${`Starter values from the department template (${p.label}) — review before approving`})
+             on conflict (tenant_id, kind, key, version) do nothing`;
+  }
+  for (const g of template.scheduleGroups ?? []) {
+    await tx`insert into schedule_groups (tenant_id, key, label, pattern_key, sort)
+             values (${tenantId}, ${g.key}, ${g.label}, ${g.patternKey}, ${g.sort}) on conflict (tenant_id, key) do nothing`;
+  }
   // Starter staffing rules are a DRAFT: nothing is checked until an administrator edits and approves them.
   if (template.staffingRules) {
     await tx`insert into config_versions (tenant_id, kind, key, version, status, effective, payload, change_note)
