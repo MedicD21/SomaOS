@@ -110,8 +110,8 @@ export async function recordCabinetCheck(assetId: string, cabinetId: string, ite
   if (!lines.ok) return { ok: false, message: 'Please fix the highlighted fields.', fieldErrors: lines.fieldErrors };
   const note = String(form.get('note') ?? '').trim().slice(0, 500) || null;
   return runScoped(['inventory.check.perform'], async (tx) => {
-    const [r] = await tx<{ short: number }[]>`
-      select short_count as short from stock_counts where id = app.record_cabinet_check(${assetId}, ${cabinetId}, ${tx.json(lines.lines as never)}, ${note})`;
+    const [c] = await tx<{ id: string }[]>`select app.record_cabinet_check(${assetId}, ${cabinetId}, ${tx.json(lines.lines as never)}, ${note}) as id`;
+    const [r] = await tx<{ short: number }[]>`select short_count as short from stock_counts where id = ${c!.id}`;
     return r && r.short > 0 ? `Check recorded: ${r.short} item(s) below PAR, a supply request was opened` : 'Check recorded: stocked to PAR';
   });
 }
@@ -122,8 +122,8 @@ export async function inspectKit(kitId: string, itemIds: string[], _prev: Action
   const seal = String(form.get('seal') ?? '').trim() || null;
   const note = String(form.get('note') ?? '').trim().slice(0, 500) || null;
   return runScoped(['inventory.check.perform'], async (tx) => {
-    const [r] = await tx<{ short: number }[]>`
-      select short_count as short from stock_counts where id = app.inspect_kit(${kitId}, ${tx.json(lines.lines as never)}, ${seal}, ${note})`;
+    const [c] = await tx<{ id: string }[]>`select app.inspect_kit(${kitId}, ${tx.json(lines.lines as never)}, ${seal}, ${note}) as id`;
+    const [r] = await tx<{ short: number }[]>`select short_count as short from stock_counts where id = ${c!.id}`;
     return r && r.short > 0 ? `Inspection recorded: ${r.short} item(s) below PAR, a supply request was opened` : 'Inspection recorded: stocked to PAR';
   });
 }
