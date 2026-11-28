@@ -25,6 +25,7 @@ export const WIZARDS = {
   'department-setup': { title: 'Department setup', href: '/admin/setup', permission: 'admin.tenant.manage', progress: 'department' },
   'add-member': { title: 'Add a member', href: '/admin/members/new', permission: 'admin.members.manage', progress: 'personal' },
   'scheduling-setup': { title: 'Scheduling setup', href: '/admin/scheduling/setup', permission: 'scheduling.config.manage', progress: 'department' },
+  'leave-setup': { title: 'Leave setup', href: '/admin/leave/setup', permission: 'leave.manage', progress: 'department' },
 } as const satisfies Record<string, WizardMeta>;
 
 export type WizardKey = keyof typeof WIZARDS;

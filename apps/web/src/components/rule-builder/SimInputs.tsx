@@ -82,6 +82,9 @@ export function AccrualSimInputs({ uid, members, errors }: { uid: string; member
       <Field id={`${uid}-sim-worked`} label="Hours worked in every period" hint="Only matters for tiers that earn per hours worked." error={errors.hoursWorked}>
         <Input id={`${uid}-sim-worked`} name="hoursWorked" type="number" step="1" min={0} defaultValue={0} />
       </Field>
+      <Field id={`${uid}-sim-paid`} label="Paid leave hours in every period" hint="Only matters for tiers that count hours in paid status." error={errors.hoursPaidLeave}>
+        <Input id={`${uid}-sim-paid`} name="hoursPaidLeave" type="number" step="1" min={0} defaultValue={0} />
+      </Field>
     </div>
   );
 }

@@ -113,6 +113,60 @@ function NumberCell({ id, label, value, onSet, error, step = 1, min = 0 }: { id:
   );
 }
 
+/** When a yearly front-load is credited: a month and day, or each hire anniversary. */
+function FrontLoadDate({ id, value, error, onSet }: { id: string; value: unknown; error?: string | undefined; onSet: (v: string) => void }) {
+  const current = typeof value === 'string' ? value : '01-01';
+  const anniversary = current === 'anniversary';
+  return (
+    <div className="space-y-1">
+      <label htmlFor={`${id}-kind`} className="block text-sm font-medium">Credited on</label>
+      <Select id={`${id}-kind`} value={anniversary ? 'anniversary' : 'date'} onChange={(e) => onSet(e.target.value === 'anniversary' ? 'anniversary' : '01-01')}>
+        <option value="date">A fixed date each year</option>
+        <option value="anniversary">Each hire anniversary</option>
+      </Select>
+      {!anniversary && (
+        <>
+          <label htmlFor={id} className="block text-sm font-medium">Month and day (MM-DD)</label>
+          <Input id={id} value={current} placeholder="01-01" aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : undefined} onChange={(e) => onSet(e.target.value)} />
+        </>
+      )}
+      {error && <p id={`${id}-error`} role="alert" className="text-sm text-danger">{error}</p>}
+    </div>
+  );
+}
+
+function GrantsEditor({ doc, onChange, errors, prefix }: { doc: Doc; onChange: (d: Doc) => void; errors: Record<string, string>; prefix: string }) {
+  const grants = (Array.isArray(doc.anniversaryGrants) ? doc.anniversaryGrants : []) as { years?: unknown; hours?: unknown }[];
+  const write = (next: unknown[]) => onChange(next.length ? setAt(doc, 'anniversaryGrants', next) : removeAt(doc, 'anniversaryGrants'));
+  return (
+    <div className="space-y-3">
+      {grants.length === 0 && <p className="text-sm text-muted">No anniversary grants.</p>}
+      {errors.anniversaryGrants && <p role="alert" className="text-sm text-danger">{errors.anniversaryGrants}</p>}
+      <ul aria-label="Anniversary grants" className="space-y-3">
+        {grants.map((g, i) => (
+          <li key={i} className="grid gap-3 rounded-lg border border-line p-3 sm:grid-cols-2">
+            <NumberCell id={idOf(prefix, `anniversaryGrants.${i}.years`)} label="On completing this many years" value={g.years} min={1} error={errors[`anniversaryGrants.${i}.years`]}
+              onSet={(v) => onChange(setAt(doc, `anniversaryGrants.${i}.years`, v))} />
+            <NumberCell id={idOf(prefix, `anniversaryGrants.${i}.hours`)} label="Hours granted once" value={g.hours} step={0.5} error={errors[`anniversaryGrants.${i}.hours`]}
+              onSet={(v) => onChange(setAt(doc, `anniversaryGrants.${i}.hours`, v))} />
+            <Button type="button" variant="secondary" onClick={() => write(grants.filter((_, n) => n !== i))}>Remove grant {i + 1}</Button>
+          </li>
+        ))}
+      </ul>
+      <Button
+        type="button"
+        variant="secondary"
+        onClick={() => {
+          const last = grants[grants.length - 1];
+          write([...grants, { years: typeof last?.years === 'number' ? last.years + 1 : 1, hours: 0 }]);
+        }}
+      >
+        Add an anniversary grant
+      </Button>
+    </div>
+  );
+}
+
 function TiersEditor({ doc, onChange, errors, prefix }: { doc: Doc; onChange: (d: Doc) => void; errors: Record<string, string>; prefix: string }) {
   const tiers = (Array.isArray(doc.tiers) ? doc.tiers : []) as { fromYears?: unknown; earn?: { method?: string } }[];
   return (
@@ -139,10 +193,22 @@ function TiersEditor({ doc, onChange, errors, prefix }: { doc: Doc; onChange: (d
                 {(method === 'per_period' || method === 'annual_front_load') && (
                   <NumberCell id={idOf(prefix, `${base}.earn.hours`)} label={method === 'per_period' ? 'Hours earned each period' : 'Hours credited each year'} value={(t.earn as { hours?: unknown } | undefined)?.hours} step={0.5} error={errors[`${base}.earn.hours`]} onSet={(v) => onChange(setAt(doc, `${base}.earn.hours`, v))} />
                 )}
+                {method === 'annual_front_load' && (
+                  <FrontLoadDate id={idOf(prefix, `${base}.earn.on`)} value={(t.earn as { on?: unknown } | undefined)?.on} error={errors[`${base}.earn.on`]}
+                    onSet={(v) => onChange(v === '01-01' ? removeAt(doc, `${base}.earn.on`) : setAt(doc, `${base}.earn.on`, v))} />
+                )}
                 {method === 'per_hours_worked' && (
                   <>
                     <NumberCell id={idOf(prefix, `${base}.earn.earnHours`)} label="Hours earned" value={(t.earn as { earnHours?: unknown } | undefined)?.earnHours} step={0.25} error={errors[`${base}.earn.earnHours`]} onSet={(v) => onChange(setAt(doc, `${base}.earn.earnHours`, v))} />
-                    <NumberCell id={idOf(prefix, `${base}.earn.perHours`)} label="For every this many hours worked" value={(t.earn as { perHours?: unknown } | undefined)?.perHours} step={1} min={1} error={errors[`${base}.earn.perHours`]} onSet={(v) => onChange(setAt(doc, `${base}.earn.perHours`, v))} />
+                    <NumberCell id={idOf(prefix, `${base}.earn.perHours`)} label="For every this many hours" value={(t.earn as { perHours?: unknown } | undefined)?.perHours} step={1} min={1} error={errors[`${base}.earn.perHours`]} onSet={(v) => onChange(setAt(doc, `${base}.earn.perHours`, v))} />
+                    <div className="space-y-1">
+                      <label htmlFor={idOf(prefix, `${base}.earn.basis`)} className="block text-sm font-medium">Hours that count</label>
+                      <Select id={idOf(prefix, `${base}.earn.basis`)} value={(t.earn as { basis?: string } | undefined)?.basis ?? 'worked'}
+                        onChange={(e) => onChange(e.target.value === 'worked' ? removeAt(doc, `${base}.earn.basis`) : setAt(doc, `${base}.earn.basis`, e.target.value))}>
+                        <option value="worked">Hours worked</option>
+                        <option value="paid_status">Hours in paid status (worked plus paid leave)</option>
+                      </Select>
+                    </div>
                   </>
                 )}
               </div>
@@ -208,6 +274,7 @@ function SectionView({ section, ...p }: { section: SectionSpec } & Omit<Props, '
       {section.intro && <p className="text-sm text-muted">{section.intro}</p>}
       {section.custom === 'tiers' && <TiersEditor doc={p.doc} onChange={p.onChange} errors={p.errors} prefix={p.prefix} />}
       {section.custom === 'fractions' && <FractionsEditor doc={p.doc} onChange={p.onChange} errors={p.errors} prefix={p.prefix} />}
+      {section.custom === 'grants' && <GrantsEditor doc={p.doc} onChange={p.onChange} errors={p.errors} prefix={p.prefix} />}
       {visible.length > 0 && (
         <div className="grid gap-4 sm:grid-cols-2">
           {visible.map((f) => (

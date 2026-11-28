@@ -128,3 +128,43 @@ describe('runAccruals', () => {
     expect(new Date(j!.at as string).toISOString()).toBe('2026-04-16T06:00:00.000Z');
   });
 });
+
+describe('runAccruals: anniversary grants and age expiry', () => {
+  const NOW = new Date('2026-04-15T12:00:00Z');
+  const ledger = (tenant: string, member: string) =>
+    sql`select kind, run_key, hours::float8 as hours, effective_date::text as eff from leave_ledger
+        where tenant_id = ${tenant} and member_id = ${member} order by id`;
+  const opening = (w: { tenant: string; bank: string }, member: string, hours: number, on: string) =>
+    sql`insert into leave_ledger (tenant_id, member_id, bank_id, kind, hours, effective_date, note)
+        values (${w.tenant}, ${member}, ${w.bank}, 'adjust', ${hours}, ${on}::date, 'opening balance')`;
+
+  it('posts the anniversary lump in the period of the anniversary', async () => {
+    const w = await setup({ payload: policy({ tiers: [{ fromYears: 0, earn: { method: 'per_period', hours: 0 } }], anniversaryGrants: [{ years: 1, hours: 80 }] }) });
+    const m = await w.member('2025-02-10');
+    await runAccruals(sql, NOW);
+    const rows = await earns(w.tenant, m);
+    expect(rows.map((r) => [r.run_key, r.hours])).toEqual([['earn:2026-02-01', 80]]);
+    expect((rows[0]!.explain as { rule: string }[]).some((e) => e.rule === 'accrual.anniversary_grant')).toBe(true);
+  });
+
+  it('expires hours older than the maximum age once, oldest first', async () => {
+    const w = await setup({ payload: policy({ carryover: { max: null, resetOn: null, maxAgeYears: 1 } }) });
+    const m = await w.member('2020-01-01');
+    await opening(w, m, 20, '2025-01-15');
+    await runAccruals(sql, NOW);
+    await runAccruals(sql, NOW);
+    const expires = (await ledger(w.tenant, m)).filter((r) => r.kind === 'expire');
+    expect(expires.map((r) => [r.run_key, r.hours, r.eff])).toEqual([['age:2026-01-31', -20, '2026-01-31']]);
+  });
+
+  it('holds aged hours for a leave manager when the policy needs approval', async () => {
+    const w = await setup({ payload: policy({ carryover: { max: null, resetOn: null, maxAgeYears: 1, ageExpiryNeedsApproval: true } }) });
+    const m = await w.member('2020-01-01');
+    await opening(w, m, 20, '2025-01-15');
+    await runAccruals(sql, NOW);
+    await runAccruals(sql, NOW);
+    expect((await ledger(w.tenant, m)).some((r) => r.kind === 'expire')).toBe(false);
+    const holds = await sql`select due_date::text as due, hours::float8 as hours, status from leave_expiry_reviews where member_id = ${m}`;
+    expect(holds).toEqual([{ due: '2026-01-31', hours: 20, status: 'pending' }]);
+  });
+});

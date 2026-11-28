@@ -89,6 +89,24 @@ describe('describeAccrualPolicy', () => {
     expect(lines).toContain('On 01-01, any balance above 240 h is forfeited.');
   });
 
+  it('explains anniversary grants, front-load dates, paid-status basis and age expiry', () => {
+    const lines = describeAccrualPolicy({
+      ...POLICY,
+      tiers: [
+        { fromYears: 0, earn: { method: 'annual_front_load', hours: 96, on: '07-01' } },
+        { fromYears: 2, earn: { method: 'annual_front_load', hours: 120, on: 'anniversary' } },
+        { fromYears: 5, earn: { method: 'per_hours_worked', perHours: 40, earnHours: 2, basis: 'paid_status' } },
+      ],
+      anniversaryGrants: [{ years: 1, hours: 80 }],
+      carryover: { max: null, resetOn: null, maxAgeYears: 3, ageExpiryNeedsApproval: true },
+    });
+    expect(lines).toContain('From 0 years of service: 96 h credited each year on 07-01 (MM-DD).');
+    expect(lines).toContain('From 2 years of service: 120 h credited on each hire anniversary.');
+    expect(lines).toContain('From 5 years of service: 2 h for every 40 h in paid status (worked plus paid leave).');
+    expect(lines).toContain('On completing 1 year of service: a one-off 80 h.');
+    expect(lines).toContain('Hours still unused 3 years after they were earned (oldest first) are held for a leave manager to expire or keep.');
+  });
+
   it('handles every earn method, no cap, waiting period and part-time fractions', () => {
     const lines = describeAccrualPolicy({
       ...POLICY,

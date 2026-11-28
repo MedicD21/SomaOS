@@ -896,3 +896,37 @@ a 07:30 `command` pattern and Medic/Command groups; assign Capt. 461/462 to Comm
 `packages/schedule-engine/tests/daily.test.ts`, `staffing.test.ts` (split seats), `roster.test.ts` (several patterns),
 `packages/db/tests/schedule-structure.test.ts`, `packages/validators/tests/schedule-structure.test.ts`,
 `apps/web/tests/db/schedule-views.test.ts`.
+## Leave engine and leave setup
+
+Plan: `docs/superpowers/plans/2026-11-28-leave-engine-setup.md`. Pages: `/admin/leave/setup` (wizard), `/admin/leave` (overview).
+Everything below is configuration; no department's numbers are built in.
+
+### Leave setup wizard (`leave-setup`, needs `leave.manage`, department-wide progress)
+Banks → leave types (bank, documentation, notice, audience, use limit) → accrual policy per bank (the rule workbench: guided
+form, Advanced JSON, Simulate a year for a real or sample member, Approve) → finish. Each step embeds the existing forms, so
+it saves as you go. A bank without a saved draft or approved policy blocks the policies step. `/admin/leave` lists banks,
+types and policy status, holds the operational tasks (leave limits, balance adjustments, hours waiting to expire) and links
+into the wizard.
+
+### Use limits per leave type
+`leave_types.use_limit_count` + `use_limit_period` (`calendar_year` or `rolling_12_months`) and `min_hours_per_use`.
+`app.request_leave` counts the member's **pending and approved** requests of that type whose start date falls in the window
+and refuses with `Use limit: <type> can be used at most N times per calendar year (M already requested or approved in YYYY).`
+or `Minimum use: <type> must be at least H h each time (this request is X h).` (same wording as `checkUseLimit` in the engine).
+
+### Accrual policy additions (all optional; older policies are unchanged)
+| Field | Meaning |
+|---|---|
+| `anniversaryGrants: [{ years, hours }]` | one-off lump in the period containing the N-th hire anniversary, on top of the tier; not held back by the waiting period; fraction and cap apply |
+| `earn.on` on `annual_front_load` | `MM-DD` (default `01-01`) or `anniversary` (each hire anniversary from year 1) |
+| `earn.basis` on `per_hours_worked` | `worked` (default) or `paid_status`: hours worked plus paid leave (shifts freed by approved leave of a type that draws from a bank) |
+| `carryover.maxAgeYears` | hours still unused N years after they were earned expire, oldest first (FIFO lots; uses, expiries and negative adjustments consume the oldest lots) |
+| `carryover.ageExpiryNeedsApproval` | aged hours are held in `leave_expiry_reviews` instead; a department-wide leave manager expires them or keeps them with a reason (`app.decide_leave_expiry`) on `/admin/leave` |
+
+The worker checks age at the end of each completed accrual period: an `expire` ledger row (`run_key age:<date>`) or a held
+review (one per member, bank and date). Held and kept hours count as already gone, so they are never proposed twice.
+Expiring a held review posts `expire` with `run_key age-review:<id>`, at most the current balance. The ledger stays append-only.
+
+### Tests
+`packages/schedule-engine/tests/accrual-rules.test.ts`, `packages/validators/tests/leave-setup.test.ts`,
+`packages/db/tests/leave-engine.test.ts`, `apps/worker/tests/db/leave-accrual.test.ts`, `apps/web/e2e/leave-admin.spec.ts`.

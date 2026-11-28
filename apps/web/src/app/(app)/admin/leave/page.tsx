@@ -1,41 +1,36 @@
+import Link from 'next/link';
+import { describeAccrualPolicy, localDateOf } from '@soma/schedule-engine';
 import { Forbidden } from '@/components/forbidden';
 import { Card } from '@/components/ui/card';
 import { check, getRequestContext, withCtxDb } from '@/server/context';
-import { BLANK_POLICY, listPolicyVersions, type PolicyVersion } from '@/server/leave/policies';
-import { localDateOf } from '@soma/schedule-engine';
-import { RuleWorkbench } from '@/components/rule-builder/RuleWorkbench';
-import type { Doc } from '@/components/rule-builder/path';
-import { approvePolicy, savePolicy, simulateAccrualPolicy } from './actions';
-import { AddBankForm, AddLeaveTypeForm, AddLimitForm, AdjustForm, ArchiveBankForm, ArchiveLimitForm, ArchiveTypeForm, TypeAudienceForm } from './forms';
+import { loadBanks, loadPendingExpiryReviews, loadPolicyVersions, loadTypes, policyStatus } from '@/server/leave/admin-data';
+import { AddLimitForm, AdjustForm, ArchiveBankForm, ArchiveLimitForm, ArchiveTypeForm, ExpiryDecisionForms } from './forms';
+import { describeUseLimit } from '@/lib/leave-use-limit';
 
-type Bank = { id: string; key: string; label: string; archived: boolean };
-type Type = { id: string; label: string; bank_label: string | null; lead_time_days: number; requires_documentation: boolean; audience: 'member' | 'officer'; archived: boolean };
 type Limit = { id: string; label: string; max: number; unit: string | null; shift: string | null; type: string | null; from: string; archived: boolean };
 type Entry = { id: string; when: string; member: string; bank: string; kind: string; hours: number; note: string | null };
 
-function policyStatus(versions: PolicyVersion[]): string {
-  const current = versions.find((v) => v.status === 'approved' && v.toDate === null);
-  const draft = versions.find((v) => v.status === 'draft');
-  const parts: string[] = [];
-  if (current) parts.push(`Approved v${current.version}${current.fromDate ? ` from ${current.fromDate}` : ''}`);
-  if (draft) parts.push(`Draft v${draft.version} — not in effect until approved`);
-  return parts.length ? parts.join(' · ') : 'No policy yet';
-}
+const SETUP = '/admin/leave/setup';
+const linkClass = 'inline-flex min-h-11 items-center underline';
 
+/**
+ * Leave overview: what is configured, with links into the leave setup wizard where banks, types and
+ * accrual policies are added and changed. Operational tasks (limits, balance adjustments, held expiries)
+ * stay here.
+ */
 export default async function LeaveAdminPage() {
   const ctx = await getRequestContext();
   if (!ctx.tenant.enabledModules.includes('leave')) return <Forbidden reason="leave is not enabled for this department" />;
   const d = check(ctx, 'leave.manage');
   if (!d.allowed) return <Forbidden reason={d.reason} />;
-  const canApprove = check(ctx, 'admin.config.manage').allowed;
 
   const data = await withCtxDb(ctx, async (tx) => {
-    const banks = await tx<Bank[]>`select id, key, label, archived_at is not null as archived from leave_banks order by archived_at nulls first, label`;
-    const types = await tx<Type[]>`
-      select t.id, t.label, b.label as bank_label, t.lead_time_days, t.requires_documentation, t.audience, t.archived_at is not null as archived
-      from leave_types t left join leave_banks b on b.id = t.bank_id order by t.archived_at nulls first, t.sort, t.label`;
+    const banks = await loadBanks(tx);
+    const types = await loadTypes(tx);
+    const versions = await loadPolicyVersions(tx, banks);
+    const reviews = await loadPendingExpiryReviews(tx);
     const members = await tx<{ id: string; label: string }[]>`
-      select id, last_name || ', ' || first_name as label from members where status <> 'separated' order by last_name, first_name`;
+      select id, last_name || ', ' || first_name as label from members where status <> 'separated' order by last_name, first_name limit 2000`;
     const entries = await tx<Entry[]>`
       select l.id::text, l.effective_date::text as when, m.last_name || ', ' || m.first_name as member, b.label as bank, l.kind,
              l.hours::float8 as hours, l.note
@@ -48,9 +43,7 @@ export default async function LeaveAdminPage() {
       left join leave_types lt on lt.id = l.leave_type_id order by l.archived_at nulls first, l.label`;
     const units = await tx<{ id: string; label: string }[]>`select id, name as label from org_units order by name`;
     const shifts = await tx<{ id: string; label: string }[]>`select id, label from shifts order by label`;
-    const versions: Record<string, PolicyVersion[]> = {};
-    for (const b of banks) if (!b.archived) versions[b.key] = await listPolicyVersions(tx, b.key);
-    return { banks: [...banks], types: [...types], limits: [...limits], units: [...units], shifts: [...shifts], members: [...members], entries: [...entries], versions };
+    return { banks, types, versions, reviews, limits: [...limits], units: [...units], shifts: [...shifts], members: [...members], entries: [...entries] };
   });
   const active = data.banks.filter((b) => !b.archived);
   const bankOptions = active.map((b) => ({ id: b.id, label: b.label }));
@@ -58,10 +51,14 @@ export default async function LeaveAdminPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold">Leave</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold">Leave</h1>
+        <Link className="inline-flex min-h-11 items-center rounded-md bg-brand px-4 py-2 text-sm font-semibold text-on-brand hover:opacity-90" href={SETUP}>Set up leave step by step</Link>
+      </div>
 
       <Card title="Leave banks">
-        <ul aria-label="Leave banks" className="mb-4 space-y-2">
+        <ul aria-label="Leave banks" className="mb-3 space-y-2">
+          {data.banks.length === 0 && <li className="text-sm text-muted">No leave banks yet.</li>}
           {data.banks.map((b) => (
             <li key={b.id}>
               <span className="font-medium">{b.label}</span> <code className="text-sm text-muted">{b.key}</code>
@@ -70,26 +67,66 @@ export default async function LeaveAdminPage() {
             </li>
           ))}
         </ul>
-        <AddBankForm />
+        <Link className={linkClass} href={SETUP}>Add or change leave banks</Link>
       </Card>
 
       <Card title="Leave types">
-        <ul aria-label="Leave types" className="mb-4 space-y-2">
-          {data.types.map((t) => (
-            <li key={t.id}>
-              <span className="font-medium">{t.label}</span>
-              <span className="text-sm text-muted"> · {t.bank_label ? `draws from ${t.bank_label}` : 'no balance'}{t.lead_time_days > 0 ? ` · ${t.lead_time_days} days notice` : ''}{t.requires_documentation ? ' · documentation required' : ''}{t.audience === 'officer' ? ' · officers and admin only' : ''}</span>
-              {t.archived && <span className="ml-2 text-sm text-muted">(archived)</span>}
-              <details>
-                <summary className="cursor-pointer text-sm underline">Manage {t.label}</summary>
-                <TypeAudienceForm id={t.id} label={t.label} audience={t.audience} />
-                <ArchiveTypeForm id={t.id} label={t.label} archived={t.archived} />
-              </details>
-            </li>
-          ))}
+        <ul aria-label="Leave types" className="mb-3 space-y-2">
+          {data.types.length === 0 && <li className="text-sm text-muted">No leave types yet.</li>}
+          {data.types.map((t) => {
+            const limit = describeUseLimit({ count: t.use_limit_count, period: t.use_limit_period, minHours: t.min_hours_per_use });
+            return (
+              <li key={t.id}>
+                <span className="font-medium">{t.label}</span>
+                <span className="text-sm text-muted"> · {t.bank_label ? `draws from ${t.bank_label}` : 'no balance'}{t.lead_time_days > 0 ? ` · ${t.lead_time_days} days notice` : ''}{t.requires_documentation ? ' · documentation required' : ''}{t.audience === 'officer' ? ' · officers and admin only' : ''}{limit ? ` · ${limit}` : ''}</span>
+                {t.archived && <span className="ml-2 text-sm text-muted">(archived)</span>}
+                <details><summary className="cursor-pointer text-sm underline">Manage {t.label}</summary><ArchiveTypeForm id={t.id} label={t.label} archived={t.archived} /></details>
+              </li>
+            );
+          })}
         </ul>
-        <AddLeaveTypeForm banks={bankOptions} />
+        <Link className={linkClass} href={SETUP}>Add or change leave types</Link>
       </Card>
+
+      <section aria-labelledby="policies-heading" className="space-y-3">
+        <h2 id="policies-heading" className="text-lg font-semibold">Accrual policies</h2>
+        <p className="text-sm text-muted">
+          Policies from your department template are <strong>starter values</strong>: edit them to match your agreement, preview a member’s year, then approve. Nothing accrues until a policy is approved.
+        </p>
+        <ul aria-label="Accrual policies" className="space-y-3">
+          {active.map((b) => {
+            const versions = data.versions[b.key] ?? [];
+            const current = versions.find((v) => v.status === 'approved' && v.toDate === null);
+            return (
+              <li key={b.id} className="rounded-lg border border-line bg-surface p-3">
+                <span className="font-medium">{b.label}</span>
+                <p data-testid={`policy-status-${b.key}`} className="text-sm">{policyStatus(versions)}</p>
+                {current && (
+                  <details className="text-sm">
+                    <summary className="cursor-pointer underline">What the approved {b.label} policy does</summary>
+                    <ul className="mt-2 list-disc pl-5">{describeAccrualPolicy(current.payload).map((line) => <li key={line}>{line}</li>)}</ul>
+                  </details>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        <Link className={linkClass} href={SETUP}>Edit, preview and approve accrual policies</Link>
+      </section>
+
+      {data.reviews.length > 0 && (
+        <Card title="Hours waiting to expire">
+          <p className="mb-3 text-sm text-muted">These hours reached the age limit in a policy that needs a leave manager’s decision. Expire them, or keep them with a reason.</p>
+          <ul aria-label="Hours waiting to expire" className="space-y-3">
+            {data.reviews.map((r) => (
+              <li key={r.id} className="rounded-lg border border-line p-3 text-sm">
+                <span className="font-medium">{r.member}</span> · {r.bank} · <strong>{r.hours} h</strong> · reached the limit {r.due}
+                <ExpiryDecisionForms id={r.id} who={r.member} />
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       <Card title="Leave limits">
         <p className="mb-3 text-sm text-muted">
@@ -109,37 +146,6 @@ export default async function LeaveAdminPage() {
         </ul>
         <AddLimitForm units={data.units} shifts={data.shifts} types={data.types.filter((t) => !t.archived).map((t) => ({ id: t.id, label: t.label }))} today={localDateOf(new Date(), ctx.tenant.timezone)} />
       </Card>
-
-      <section aria-labelledby="policies-heading" className="space-y-4">
-        <h2 id="policies-heading" className="text-lg font-semibold">Accrual policies</h2>
-        <p className="text-sm text-muted">
-          Policies from your department template are <strong>starter values</strong>: edit them to match your agreement, then approve. Nothing accrues until a policy is approved.
-        </p>
-        {active.map((b) => {
-          const versions = data.versions[b.key] ?? [];
-          const draft = versions.find((v) => v.status === 'draft') ?? null;
-          const basis = draft ?? versions.find((v) => v.status === 'approved') ?? null;
-          return (
-            <Card key={b.id}>
-              <h3 className="text-base font-semibold">{b.label} policy</h3>
-              <p data-testid={`policy-status-${b.key}`} className="mb-3 text-sm">{policyStatus(versions)}</p>
-              <RuleWorkbench
-                kind="accrual"
-                uid={b.key}
-                label={b.label}
-                initial={(basis?.payload ?? BLANK_POLICY) as unknown as Doc}
-                draftVersion={draft?.version ?? null}
-                savedPayload={(draft?.payload ?? null) as unknown as Doc | null}
-                versions={versions.map((v) => ({ version: v.version, status: v.status, fromDate: v.fromDate, payload: v.payload }))}
-                suggestions={{ payCodes: [], banks: [] }}
-                members={data.members}
-                canApprove={canApprove}
-                actions={{ save: savePolicy, simulate: simulateAccrualPolicy, approve: approvePolicy }}
-              />
-            </Card>
-          );
-        })}
-      </section>
 
       <Card title="Adjust a balance">
         <p className="mb-3 text-sm text-muted">Opening balances, corrections, or comp time earned outside SomaOS. Every change is recorded with your note.</p>

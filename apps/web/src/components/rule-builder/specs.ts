@@ -36,7 +36,7 @@ export type SectionSpec = {
   intro?: string;
   fields: FieldSpec[];
   /** A section with its own editor: its settings live under these paths. */
-  custom?: 'tiers' | 'fractions';
+  custom?: 'tiers' | 'fractions' | 'grants';
   covers?: string[];
 };
 
@@ -121,13 +121,23 @@ export const ACCRUAL_SECTIONS: SectionSpec[] = [
       { path: 'negativeAllowed', label: 'Balance may go negative', input: 'toggle', help: 'Allow leave to be taken before it is earned.' },
     ],
   },
+  {
+    id: 'grants',
+    title: 'Anniversary grants',
+    intro: 'One-off lumps credited when a member completes a number of years of service, on top of the tiers (for example 80 h on completing year 1).',
+    fields: [],
+    custom: 'grants',
+    covers: ['anniversaryGrants'],
+  },
   { id: 'fractions', title: 'Part-time fractions', intro: 'Employment types that earn only part of the normal amount.', fields: [], custom: 'fractions', covers: ['fractionByEmploymentType'] },
   {
     id: 'carryover',
-    title: 'Year-end carryover',
+    title: 'Carryover and expiry',
     fields: [
       { path: 'carryover.resetOn', label: 'Reset on', input: 'text', blank: 'null', help: 'Month and day as MM-DD, for example 01-01. Empty means balances never reset.' },
       { path: 'carryover.max', label: 'Most hours that carry over', input: 'number', unit: 'hours', min: 0, step: 1, blank: 'null', help: 'Balance above this is forfeited at the reset. Empty carries everything over.' },
+      { path: 'carryover.maxAgeYears', label: 'Hours expire after', input: 'number', unit: 'years', min: 1, max: 50, step: 1, blank: 'null', help: 'Hours still unused this many years after they were earned expire, oldest first. Empty means they never expire by age.' },
+      { path: 'carryover.ageExpiryNeedsApproval', label: 'Expiring by age needs a leave manager', input: 'toggle', help: 'Hold aged hours for a leave manager to expire or keep (with a reason) instead of expiring them automatically.' },
     ],
   },
 ];

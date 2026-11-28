@@ -1,5 +1,5 @@
 import type postgres from 'postgres';
-import { accrualPeriods, addDays, earnForPeriod, localDateOf, yearEndCarryover } from '@soma/schedule-engine';
+import { accrualPeriods, addDays, ageExpiry, earnForPeriod, localDateOf, yearEndCarryover } from '@soma/schedule-engine';
 import type { AccrualPolicy } from '@soma/schedule-engine';
 import { accrualPolicySchema } from '@soma/validators';
 import { nextScanTime } from './credential-expiry-scan';
@@ -51,8 +51,31 @@ async function hoursWorked(sql: postgres.Sql, v: Version, member: string, start:
   return r!.h;
 }
 
+/**
+ * Paid leave taken in the period: scheduled hours of shifts freed by approved leave whose type draws from a
+ * bank (balance-free types such as FMLA are unpaid), by the shift's local start date.
+ */
+async function hoursPaidLeave(sql: postgres.Sql, v: Version, member: string, start: string, endExclusive: string, now: Date): Promise<number> {
+  const [r] = await sql<{ h: number }[]>`
+    select coalesce(sum(round(extract(epoch from ((upper(a.during) at time zone z.tz) - (lower(a.during) at time zone z.tz))) / 3600.0, 2)), 0)::float8 as h
+    from shift_assignments a
+    join leave_requests r on r.id = a.leave_request_id and r.status = 'approved'
+    join leave_types lt on lt.id = r.leave_type_id and lt.bank_id is not null
+    cross join lateral (
+      select coalesce(ou.timezone, t.timezone) as tz
+      from tenants t left join seats s on s.id = a.seat_id left join org_units ou on ou.id = s.org_unit_id
+      where t.id = a.tenant_id) z
+    where a.tenant_id = ${v.tenant_id} and a.member_id = ${member} and a.type <> 'kelly'
+      and upper(a.during) <= ${now}
+      and (lower(a.during) at time zone z.tz)::date >= ${start}::date
+      and (lower(a.during) at time zone z.tz)::date < ${endExclusive}::date`;
+  return r!.h;
+}
+
+type Usage = { hours: boolean; paidLeave: boolean };
+
 async function accrueMember(
-  sql: postgres.Sql, v: Version, policy: AccrualPolicy, m: Member, winStart: string, winEnd: string, usesHours: boolean, now: Date,
+  sql: postgres.Sql, v: Version, policy: AccrualPolicy, m: Member, winStart: string, winEnd: string, usage: Usage, now: Date,
 ): Promise<number> {
   const from = m.hire_date && m.hire_date > winStart ? m.hire_date : winStart;
   const periods = accrualPeriods(policy.period, from, winEnd).filter((p) => p.start >= winStart && p.endExclusive <= winEnd);
@@ -72,7 +95,8 @@ async function accrueMember(
       {
         hireDate: m.hire_date,
         employmentType: m.employment_type,
-        hoursWorked: usesHours ? await hoursWorked(sql, v, m.id, p.start, p.endExclusive, now) : 0,
+        hoursWorked: usage.hours ? await hoursWorked(sql, v, m.id, p.start, p.endExclusive, now) : 0,
+        hoursPaidLeave: usage.paidLeave ? await hoursPaidLeave(sql, v, m.id, p.start, p.endExclusive, now) : 0,
         balance: await balanceThrough(sql, v, m.id, lastDay),
         separatedOn: m.separated_on,
       },
@@ -120,6 +144,57 @@ async function expireMember(sql: postgres.Sql, v: Version, policy: AccrualPolicy
 }
 
 /**
+ * Expires hours older than the policy's maximum age (first in, first out) at the end of each completed
+ * period. With `ageExpiryNeedsApproval` the hours are held in leave_expiry_reviews for a leave manager
+ * instead. Hours already held (pending) or kept count as used, so they are never proposed twice.
+ * Returns how many expiries or holds were recorded.
+ */
+async function ageMember(sql: postgres.Sql, v: Version, policy: AccrualPolicy, m: Member, winStart: string, winEnd: string): Promise<number> {
+  const years = policy.carryover.maxAgeYears ?? null;
+  if (years === null || years <= 0) return 0;
+  const needsApproval = policy.carryover.ageExpiryNeedsApproval === true;
+  const from = m.hire_date && m.hire_date > winStart ? m.hire_date : winStart;
+  const periods = accrualPeriods(policy.period, from, winEnd).filter((p) => p.start >= winStart && p.endExclusive <= winEnd);
+  if (periods.length === 0) return 0;
+  const movements = (await sql<{ date: string; hours: number; run_key: string | null }[]>`
+    select effective_date::text as date, hours::float8 as hours, run_key from leave_ledger
+    where tenant_id = ${v.tenant_id} and member_id = ${m.id} and bank_id = ${v.bank_id}`);
+  const reviews = await sql<{ due: string; hours: number; status: string }[]>`
+    select due_date::text as due, hours::float8 as hours, status from leave_expiry_reviews
+    where tenant_id = ${v.tenant_id} and member_id = ${m.id} and bank_id = ${v.bank_id}`;
+  const doneKeys = new Set(movements.map((r) => r.run_key).filter((k): k is string => k !== null));
+  const heldDates = new Set(reviews.map((r) => r.due));
+  let recorded = 0;
+  for (const p of periods) {
+    const asOf = addDays(p.endExclusive, -1);
+    const key = `age:${asOf}`;
+    if (doneKeys.has(key) || heldDates.has(asOf)) continue;
+    const waived = reviews.filter((r) => r.due <= asOf && r.status !== 'expired').reduce((s, r) => s + r.hours, 0);
+    const result = ageExpiry(policy, movements, asOf, waived);
+    if (result.expired <= 0) continue;
+    if (needsApproval) {
+      const ins = await sql`
+        insert into leave_expiry_reviews (tenant_id, member_id, bank_id, due_date, hours, policy_version, explain)
+        values (${v.tenant_id}, ${m.id}, ${v.bank_id}, ${asOf}::date, ${result.expired}, ${v.version}, ${sql.json(result.explain as never)})
+        on conflict (tenant_id, member_id, bank_id, due_date) do nothing
+        returning id`;
+      reviews.push({ due: asOf, hours: result.expired, status: 'pending' });
+      recorded += ins.length;
+    } else {
+      const ins = await sql`
+        insert into leave_ledger (tenant_id, member_id, bank_id, kind, hours, effective_date, run_key, policy_version, note, explain)
+        values (${v.tenant_id}, ${m.id}, ${v.bank_id}, 'expire', ${-result.expired}, ${asOf}::date, ${key}, ${v.version},
+                ${`Age limit (${years} years) at ${asOf}`}, ${sql.json(result.explain as never)})
+        on conflict (tenant_id, member_id, bank_id, run_key) where run_key is not null do nothing
+        returning id`;
+      movements.push({ date: asOf, hours: -result.expired, run_key: key });
+      recorded += ins.length;
+    }
+  }
+  return recorded;
+}
+
+/**
  * Posts accruals and carryover expirations for every approved leave policy, using each tenant's
  * local date. Idempotent (run keys), uses the policy version effective for each period, and one
  * failing member never blocks the others — failures are reported at the end.
@@ -163,12 +238,16 @@ export async function runAccruals(sql: postgres.Sql, now: Date): Promise<{ poste
         from members where tenant_id = ${v.tenant_id} and status <> 'separated'`;
       membersByTenant.set(v.tenant_id, members);
     }
-    const usesHours = policy.tiers.some((t) => t.earn.method === 'per_hours_worked');
+    const usage: Usage = {
+      hours: policy.tiers.some((t) => t.earn.method === 'per_hours_worked'),
+      paidLeave: policy.tiers.some((t) => t.earn.method === 'per_hours_worked' && t.earn.basis === 'paid_status'),
+    };
 
     for (const m of members) {
       try {
-        posted += await accrueMember(sql, v, policy, m, winStart, winEnd, usesHours, now);
+        posted += await accrueMember(sql, v, policy, m, winStart, winEnd, usage, now);
         expired += await expireMember(sql, v, policy, m, winStart, today);
+        expired += await ageMember(sql, v, policy, m, winStart, winEnd);
       } catch (e) {
         failures.push(`${v.bank_key}/${m.id}: ${e instanceof Error ? e.message : String(e)}`);
       }

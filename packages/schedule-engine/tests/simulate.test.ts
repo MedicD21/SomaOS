@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AccrualPolicy } from '../src/accrual';
 import type { PayRules } from '../src/pay';
 import type { ShiftPattern } from '../src/pattern';
-import { comparePatterns, projectAccrual, samplePay } from '../src/simulate';
+import { comparePatterns, periodsInAYear, projectAccrual, samplePay } from '../src/simulate';
 
 const RULES: PayRules = {
   payPeriod: { kind: 'fixed_days', days: 14, anchor: '2026-01-01' },
@@ -86,6 +86,30 @@ describe('projectAccrual', () => {
 
   it('starts from the balance given', () => {
     expect(projectAccrual(POLICY, { ...FACTS, balance: 50 }, '2026-01-01', 1)[0]!.balanceAfter).toBe(58);
+  });
+
+  it('shows an anniversary grant in the period it lands in', () => {
+    const policy: AccrualPolicy = { ...POLICY, anniversaryGrants: [{ years: 1, hours: 80 }] };
+    const rows = projectAccrual(policy, { ...FACTS, hireDate: '2025-03-10' }, '2026-01-01', 4);
+    expect(rows.map((r) => r.hours)).toEqual([8, 8, 88, 8]);
+  });
+
+  it('expires the starting balance once it reaches the maximum age', () => {
+    const policy: AccrualPolicy = { ...POLICY, carryover: { max: null, resetOn: null, maxAgeYears: 1 } };
+    const rows = projectAccrual(policy, { ...FACTS, balance: 30 }, '2026-01-01', 3, { balanceEarnedOn: '2025-02-15' });
+    expect(rows.map((r) => [r.expired, r.balanceAfter])).toEqual([[0, 38], [30, 16], [0, 24]]);
+  });
+
+  it('counts paid leave for a paid-status basis', () => {
+    const policy: AccrualPolicy = { ...POLICY, tiers: [{ fromYears: 0, earn: { method: 'per_hours_worked', perHours: 40, earnHours: 1, basis: 'paid_status' } }] };
+    expect(projectAccrual(policy, FACTS, '2026-01-01', 1, { hoursWorkedPerPeriod: 80, hoursPaidLeavePerPeriod: 40 })[0]!.hours).toBe(3);
+  });
+});
+
+describe('periodsInAYear', () => {
+  it('12 monthly periods, 26 or 27 two-week periods', () => {
+    expect(periodsInAYear({ kind: 'monthly' }, '2026-01-01')).toBe(12);
+    expect(periodsInAYear({ kind: 'fixed_days', days: 14, anchor: '2026-01-02' }, '2026-01-02')).toBe(27);
   });
 });
 
