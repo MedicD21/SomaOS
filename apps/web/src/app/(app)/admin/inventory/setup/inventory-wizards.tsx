@@ -113,7 +113,7 @@ function UnitTypesAndCabinets(p: P) {
       {c.cabinets.length > 0 && c.unitTypes.length > 0 && (
         <Box title="Which cabinets each unit type carries">
           <div className="space-y-4">
-            {c.unitTypes.map((u) => <UnitTypeCabinetsForm key={`${u.id}-${u.cabinetIds.join()}`} unitType={u} cabinets={c.cabinets} />)}
+            {c.unitTypes.map((u) => <UnitTypeCabinetsForm key={u.id} unitType={u} cabinets={c.cabinets} />)}
           </div>
         </Box>
       )}

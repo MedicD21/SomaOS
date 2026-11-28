@@ -98,7 +98,7 @@ test('inventory setup wizard, unit inspection, supply request, choice items and 
   await ms.getByLabel('Every how many days').fill('30');
   await ms.getByRole('button', { name: 'Save schedule' }).click();
   await expect(page.getByRole('list', { name: 'Maintenance schedules' })).toContainText(`${n('Depth PM')} on ${n('Depth Ambulance')}: every 30 days`);
-  await page.getByRole('button', { name: 'Next' }).click();
+  await page.getByRole('button', { name: 'Review' }).click();
   await page.getByRole('button', { name: 'Finish inventory setup' }).click();
   await expect(page.getByText('Inventory setup is complete.')).toBeVisible();
 

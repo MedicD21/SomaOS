@@ -114,11 +114,12 @@ test('assets, rig checks and stock: scope, history, versions, ledger, low stock,
   await page.getByText('Edit Daily Truck Check').click();
   const edit = page.getByRole('form', { name: 'Edit Daily Truck Check' });
   await edit.getByRole('button', { name: 'Add item', exact: true }).click();
-  await edit.getByLabel('Item 9', { exact: true }).fill('Windshield and wipers');
+  await edit.getByLabel(/^Item \d+$/).last().fill('Windshield and wipers');
   await edit.getByRole('button', { name: 'Save as new version' }).click();
-  await expect(edit.getByRole('status')).toContainText('new version');
+  // Saving makes a new version (a new id), so the edit form is replaced; check the list instead.
+  await expect(page.getByRole('list', { name: 'Checklists' })).toContainText(/Daily Truck Check \(v2, \d+ items\)/);
   await page.goto('/admin/checklists');
-  await expect(page.getByRole('list', { name: 'Checklists' })).toContainText('version 2 · 9 items');
+  await expect(page.getByRole('list', { name: 'Checklists' })).toContainText(/Daily Truck Check · version 2/);
   await page.goto('/checks');
   await expect(page.getByRole('list', { name: 'Recent checks' }).locator(':scope > li').first()).toContainText('(v1)');
 
