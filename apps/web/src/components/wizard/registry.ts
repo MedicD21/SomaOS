@@ -37,6 +37,9 @@ export const WIZARDS = {
   'training-setup': { title: 'Training setup', href: '/admin/training/setup', permission: 'training.course.manage', progress: 'department' },
   // CSV import: the wizard's own permission is the lowest common one; each target's permission is checked again on upload and in SQL.
   'csv-import': { title: 'Import from a spreadsheet', href: '/admin/import', permission: 'admin.members.view', progress: 'personal' },
+  'inventory-setup': { title: 'Inventory setup', href: '/admin/inventory/setup', permission: 'inventory.stock.manage', progress: 'department' },
+  'asset-setup': { title: 'Asset setup', href: '/admin/assets/setup', permission: 'inventory.asset.manage', progress: 'department' },
+  'checklist-setup': { title: 'Checklist setup', href: '/admin/checklists/setup', permission: 'inventory.check.manage', progress: 'department' },
 } as const satisfies Record<string, WizardMeta>;
 
 export type WizardKey = keyof typeof WIZARDS;

@@ -4,6 +4,7 @@ import { Card } from '@/components/ui/card';
 import { getRequestContext, hasAny, withCtxDb } from '@/server/context';
 import { loadFieldDefs } from '@/server/custom-fields';
 import { loadAssets, loadAssetTypes, loadUnits, STATUS_LABEL } from '@/server/inventory/assets';
+import { loadMaintenanceDue } from '@/server/inventory/depth';
 import { AddAssetForm } from './forms';
 
 const FILTERS = ['in_service', 'out_of_service', 'reserve', 'maintenance', 'retired'] as const;
@@ -21,6 +22,7 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
     types: canManage ? await loadAssetTypes(tx) : [],
     units: canManage ? await loadUnits(tx) : [],
     defs: canManage ? await loadFieldDefs(tx, 'asset') : [],
+    maintenance: await loadMaintenanceDue(tx),
   }));
 
   return (
@@ -47,6 +49,20 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
           ))}
         </ul>
       )}
+      <section aria-labelledby="maintenance">
+        <h2 id="maintenance" className="mb-3 text-lg font-semibold">Maintenance due</h2>
+        {data.maintenance.length === 0 ? <p>No scheduled maintenance is due in the next 30 days.</p> : (
+          <ul aria-label="Maintenance due" className="space-y-2">
+            {data.maintenance.map((m) => (
+              <li key={`${m.assetId}-${m.typeLabel}`} className="rounded-lg border border-line bg-surface p-3 text-sm">
+                <Link className="font-medium underline" href={`/assets/${m.assetId}`}>{m.assetName}</Link>: {m.typeLabel} · due {m.dueOn}
+                {m.lastDone ? ` · last done ${m.lastDone}` : ' · never recorded'}
+                <span className={`ml-2 font-semibold ${m.state === 'overdue' ? 'text-danger' : ''}`}>{m.state === 'overdue' ? 'Overdue' : 'Due soon'}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
       {canManage && data.types.length > 0 && (
         <Card title="Add an asset">
           <AddAssetForm types={data.types.map((t) => ({ id: t.id, label: t.label }))} units={data.units} defs={data.defs} />

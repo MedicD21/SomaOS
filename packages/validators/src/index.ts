@@ -28,3 +28,4 @@ export * from './trade-rules';
 export * from './admin-wizards';
 export * from './timesheets';
 export * from './ce';
+export * from './inventory-depth';
