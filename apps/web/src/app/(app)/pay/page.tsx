@@ -5,6 +5,7 @@ import { Card } from '@/components/ui/card';
 import { check, getRequestContext, withCtxDb } from '@/server/context';
 import { compCredits } from '@/server/pay/close';
 import { loadPayPeriod, payPeriodFor } from '@/server/pay/load';
+import { STATUS_LABEL, loadCloseCheck } from '@/server/timesheets';
 import { ClosePeriodForm, ReopenPeriodForm } from './close-forms';
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
@@ -28,6 +29,7 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
     if (!period) return null;
     return {
       result: await loadPayPeriod(tx, period),
+      signoff: await loadCloseCheck(tx, period),
       prev: await payPeriodFor(tx, addDays(period.start, -1)),
       next: await payPeriodFor(tx, period.endExclusive),
     };
@@ -44,7 +46,11 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
       </div>
     );
   }
-  const { result, prev, next } = data;
+  const { result, prev, next, signoff } = data;
+  const outstanding = signoff.outstanding.length;
+  const signoffText = outstanding
+    ? `${outstanding} member${outstanding === 1 ? ' has' : 's have'} not ${signoff.requires === 'approved' ? 'had their time sheet approved' : 'signed their time sheet'}`
+    : null;
   const canManage = check(ctx, 'pay.manage').allowed;
   const credits = compCredits(result.rows);
   const unresolved = result.rows.filter((r) => r.problem).length;
@@ -86,10 +92,22 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
                 ? `It will credit comp time: ${credits.map((c) => `${c.name} ${hrs(c.hours)}`).join(', ')}.`
                 : 'No comp time will be credited.'}
             </p>
+            {signoffText && (
+              <div className={`mb-3 rounded-md border p-3 text-sm ${signoff.mode === 'block' ? 'border-danger' : 'border-line'}`}>
+                <p className="font-medium">Time sign-off: {signoffText}{signoff.mode === 'block' ? ', so this period cannot be closed yet.' : '.'}</p>
+                <ul aria-label="Outstanding time sheets" className="mt-1">
+                  {signoff.outstanding.slice(0, 20).map((o) => <li key={o.memberId}>{o.name}: {STATUS_LABEL[o.status]}</li>)}
+                  {outstanding > 20 && <li>and {outstanding - 20} more</li>}
+                </ul>
+                <Link className="underline" href={`/timesheets/board?start=${result.period.start}`}>Sign-off status board</Link>
+              </div>
+            )}
             {unresolved > 0 ? (
               <p className="text-sm text-danger">{unresolved} member{unresolved === 1 ? '' : 's'} could not be calculated (see below). Fix that before closing.</p>
             ) : (
-              <ClosePeriodForm start={result.period.start} />
+              signoff.mode === 'block' && outstanding > 0 ? null : (
+                <ClosePeriodForm start={result.period.start} signoffWarning={signoff.mode === 'warn' ? signoffText : null} />
+              )
             )}
           </Card>
         )
