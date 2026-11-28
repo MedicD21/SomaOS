@@ -7,6 +7,7 @@ import { credentialExpiryScan, ensureScanJob, nextScanTime } from './jobs/creden
 import { ensureAccrualJob, runAccruals } from './jobs/leave-accrual';
 import { ensureReadingReminderJob, sendReadingReminders } from './jobs/reading-reminders';
 import { ensureTrainingReminderJob, sendTrainingReminders } from './jobs/training-reminders';
+import { ensureTimeSignoffReminderJob, sendTimeSignoffReminders } from './jobs/time-signoff-reminders';
 import { runOnce, type Handlers } from './runner';
 
 const env = (k: string): string => {
@@ -33,6 +34,7 @@ const handlers: Handlers = {
   'leave-accrual': async () => void (await runAccruals(sql, new Date())),
   'reading-reminders': async () => void (await sendReadingReminders(sql, new Date())),
   'training-reminders': async () => void (await sendTrainingReminders(sql, new Date())),
+  'time-signoff-reminders': async () => void (await sendTimeSignoffReminders(sql, new Date())),
 };
 
 // Bootstrap the self-rescheduling daily scan (no-op when one is already pending).
@@ -40,6 +42,7 @@ await ensureScanJob(sql, nextScanTime(new Date()));
 await ensureAccrualJob(sql, nextScanTime(new Date()));
 await ensureReadingReminderJob(sql, nextScanTime(new Date()));
 await ensureTrainingReminderJob(sql, nextScanTime(new Date()));
+await ensureTimeSignoffReminderJob(sql, nextScanTime(new Date()));
 
 if (process.argv.includes('--once')) {
   const n = await runOnce(sql, handlers);
