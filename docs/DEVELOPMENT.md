@@ -847,3 +847,52 @@ permission or module is missing are skipped.
 ### Tests
 `packages/db/tests/setup-progress.test.ts`, `packages/validators/tests/wizards.test.ts`, `apps/web/tests/wizard-state.test.ts`,
 `apps/web/tests/admin-registry.test.ts`, `apps/web/e2e/admin-wizards.spec.ts`, `apps/web/e2e/admin-people.spec.ts`.
+
+## Schedule views and schedule structure
+
+Migration `20261128000500_schedule_structure.sql`. Pages: `/daily` (Daily summary), `/schedule` (My schedule, month),
+`/admin/scheduling/setup` (scheduling setup wizard), `/admin/scheduling/patterns` and `/admin/scheduling/seats` (overviews).
+Research 06 §1.2, §1.9 and §5 items 13–14. Nothing is department-specific: day starts, split points and claim limits are settings.
+
+### Model
+| What | Where |
+|---|---|
+| Schedule groups: units sharing a pattern (e.g. medic units 06:00, command 07:30) | `schedule_groups`; `org_units.schedule_group_id`; pattern = `config_versions` kind `schedule.pattern`, key `pattern_key` (`default` when a unit has no group) |
+| Seat splits: `[{label, breaks: [hours after the shift start]}]` | `seats.splits` (written by `app.set_seat_splits`) |
+| Operational day start ("Split Time of Day") and open-shift claim limits by employment type | `schedule_settings` (`app.save_schedule_settings`) |
+| Saved daily/month filters (private to their author) | `schedule_view_prefs` (`app.save_schedule_view_pref`, `app.archive_schedule_view_pref`) |
+| Partial open-shift claims | `open_shift_claims.claim_during`; `app.claim_open_shift_part`; `app.decide_claim` fills the piece and re-posts the rest |
+
+Writes only through the `app.*` functions (department-wide `scheduling.config.manage`, checked in SQL); rows are archived,
+never deleted; every table is audited. `app.claim_open_shift` now applies the employment-type limit too.
+
+### Engine (`packages/schedule-engine/src/daily.ts`)
+`operationalWindow`, `splitPieces` (wall-clock hours, DST-safe), `pieceBoundaries`, `seatCoverage` (assigned rows plus "Open" gaps),
+`checkPartialClaim`, `platoonsOn`. `planRegularRoster` takes `StandingSeat.patternKey`; generation sets it from the unit's group
+(falls back to `default` when that key has no approved version). Staffing (`evaluateStaffing`) already counts split pieces
+minute by minute; `tests/staffing.test.ts` "split seats" covers it.
+
+### Views
+- **Daily summary** (`src/server/scheduling/daily.ts`, `app/(app)/daily`): one block per unit (its own start time), one row per
+  seat piece: Start, Stop, Position, Member ("Open" when uncovered), Clock in/out (columns appear only when time-clock data
+  exists; none is stored yet), Pay code (from the approved pay rules of the member's employee group). Sections: Extra hours
+  (seatless shifts and time entries), Trades, Time off, Events (training sessions); each can be hidden. Day / week / month,
+  filter by schedule group and unit, saved views.
+- **My schedule**: the platoon on duty printed on every day (main pattern), chips for shifts, time off, trades, open shifts
+  and events; toggles (`?show=`) and saved views. `[data-shift]` marks shift chips only.
+- **Open shifts**: when the seat is split, members choose the whole shift or one piece; the server accepts only listed pieces.
+  Pieces are cut from the open shift's own start, so a re-posted remainder is offered whole.
+
+### Scheduling setup wizard
+Operational day and claim limits (saved as you go) → shift patterns (one per key; approve each under Shift patterns after
+simulating) → schedules (groups and which units follow them) → seats and splits → staffing rules (link) → review.
+Registered as `scheduling-setup` (department progress, `scheduling.config.manage`).
+
+### Templates
+`DepartmentTemplate.additionalPatterns` (seeded as drafts) and `scheduleGroups` are optional. The Delaware County draft adds
+a 07:30 `command` pattern and Medic/Command groups; assign Capt. 461/462 to Command after setup.
+
+### Tests
+`packages/schedule-engine/tests/daily.test.ts`, `staffing.test.ts` (split seats), `roster.test.ts` (several patterns),
+`packages/db/tests/schedule-structure.test.ts`, `packages/validators/tests/schedule-structure.test.ts`,
+`apps/web/tests/db/schedule-views.test.ts`.
