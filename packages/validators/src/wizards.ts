@@ -85,3 +85,6 @@ export const departmentBasicsStepSchema = z.object({
 export const departmentModulesStepSchema = z.object({
   modules: z.array(z.enum(MODULE_KEYS)).default([]),
 });
+
+// Holiday and pay-rules wizards (pay extensions).
+export * from './pay-wizards';
