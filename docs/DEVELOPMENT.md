@@ -973,3 +973,19 @@ Every rule is optional (off until set) and generic; a department switches on wha
   reasons to members before they propose (they see the refusal reason).
 - **Tests:** `packages/db/tests/trade-rules.test.ts`, `packages/validators/tests/trade-rules.test.ts`,
   `packages/schedule-engine/tests/trade-rules.test.ts`, `apps/web/e2e/trade-rules.spec.ts`.
+## Pay extensions: leave and overtime, comp time, add-ons, supplements, holidays
+
+Migration `20261128000200_pay_extensions.sql`. Engine: `packages/schedule-engine/src/pay.ts`, `holidays.ts`. Pages: **Admin → Pay** (rule builder), **Admin → Holidays** (`/admin/holidays`, wizard `/admin/holidays/new`). Nothing is department-specific: every value is the department's own answer.
+
+All new pay-rule settings are optional, so existing rules keep working:
+- **`leaveOvertime`** (per leave type key): `mode` `none` | `all` | `scheduled_only`, and `overtimePortionCode`. Scheduled-only leave counts toward the threshold for scheduled shifts, but extra hours (overtime, holdover, callback, and every recorded time entry) are measured without it. With an overtime-portion code, leave hours above the threshold are paid at the work period's overtime multiplier under that code. Leave types not listed follow their *counts as time worked* flag.
+- **`compTime`**: `multiplier` (accrual), `useMultiplier` (comp leave taken and payouts), `useByDays` (lots expire oldest first; `compTimeLots`), `cap` (overtime above it is paid in cash), `payoutCode`. Members ask for payouts (`app.request_comp_payout`, within their balance net of open requests); payroll approves or denies (`app.decide_comp_payout`); either may cancel before payment. Closing a period pays approved payouts and posts expiries to the leave ledger; reopening reverses both and returns payouts to approved.
+- **`adders`**: dollars per hour, with eligibility (shift types, minimum consecutive hours on the shift, rank keys, role keys) and `includeInOvertimeRate` (overtime hours pay the add-on × the overtime multiplier). Facts come from `app.pay_member_facts` (pay viewers need not hold credential or admin rights).
+- **`supplements`**: a yearly amount per credential type, paid as `amountPerYear / installments` each pay period while the credential is valid on the period's last day.
+- **`holidays`** policy: `payCode`, `defaultElection` (`pay` | `comp`), `compFactor`, `electionWindow` (`pay_period` or N `days` after the observed date). The calendar lives in `holidays` (fixed date, nth weekday, or explicit date; observed rule none / nearest / next / previous weekday; hours). Members record a choice with `app.elect_holiday` (append-only; latest timely choice wins; payroll may record for anyone). A holiday is credited in the pay period holding its observed date.
+
+Explain and simulate: `describePayRules` covers every setting; simulation lines show their source (leave, holiday, add-on, supplement, comp payout), comp credited / paid out / expiring / over-cap, and the engine's reasons for the draft. The CSV labels each kind.
+
+Tests: `packages/schedule-engine/tests/pay-extensions.test.ts`, `holidays.test.ts`; `packages/db/tests/pay-extensions.test.ts`; `packages/validators/tests/pay.test.ts`, `pay-wizards.test.ts`; `apps/web/tests/rule-specs.test.ts`.
+
+Not yet: a pay-rules wizard UI (step schemas and `payWizardDefaults` / `payRulesFromWizard` exist in `@soma/validators`), member-facing pages for holiday elections and payout requests (the SQL functions exist), and a payout review list for payroll.

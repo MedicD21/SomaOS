@@ -13,8 +13,9 @@ export async function closePeriod(start: string, _prev: ActionResult, form: Form
     const period = await payPeriodFor(tx, parsed.data.start);
     if (!period || period.start !== parsed.data.start) throw new ActionError('That is not the start of a pay period.');
     const { credits } = await closePayPeriod(tx, period);
-    const hours = Math.round(credits.reduce((s, c) => s + c.hours, 0) * 100) / 100;
-    return credits.length ? `Pay period closed. Credited ${hours} h of comp time to ${credits.length} member${credits.length === 1 ? '' : 's'}.` : 'Pay period closed.';
+    const earned = credits.filter((c) => (c.kind ?? 'earn') === 'earn');
+    const hours = Math.round(earned.reduce((s, c) => s + c.hours, 0) * 100) / 100;
+    return earned.length ? `Pay period closed. Credited ${hours} h of comp time to ${earned.length} member${earned.length === 1 ? '' : 's'}.` : 'Pay period closed.';
   });
 }
 

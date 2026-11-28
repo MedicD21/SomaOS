@@ -248,3 +248,5 @@ export function tradeRulesFromWizard(data: Partial<Record<keyof TradeRulesWizard
     tradeHoursCountTowardOvertime: o.countsTowardOvertime,
   });
 }
+// Holiday and pay-rules wizards (pay extensions).
+export * from './pay-wizards';

@@ -26,11 +26,16 @@ export function payCsv(result: PayPeriodResult, exportCodes: Map<string, string 
       continue;
     }
     for (const l of m.result.lines) {
-      const note = l.compensated ? 'Taken as comp time' : l.source === 'callback_minimum' ? 'Callback minimum' : '';
+      const note = l.compensated
+        ? 'Taken as comp time'
+        : ({ callback_minimum: 'Callback minimum', adder: 'Hourly add-on', supplement: 'Supplement installment', holiday: 'Holiday', comp_payout: 'Comp time paid out' } as Record<string, string>)[l.source] ?? '';
       out.push([...who, text(l.code), text(exportCodes.get(l.code) ?? ''), num(l.hours), num(l.rate), money(l.amount), note].join(','));
     }
     if (m.result.comp.hours > 0) {
       out.push([...who, text(m.result.comp.bankKey ?? 'comp'), '', num(m.result.comp.hours), '', '', 'Comp time credited'].join(','));
+    }
+    if ((m.result.comp.expired ?? 0) > 0) {
+      out.push([...who, text(m.result.comp.bankKey ?? 'comp'), '', num(-(m.result.comp.expired ?? 0)), '', '', 'Comp time expired'].join(','));
     }
   }
   return `${out.join('\r\n')}\r\n`;

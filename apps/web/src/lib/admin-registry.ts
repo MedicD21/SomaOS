@@ -88,6 +88,7 @@ export const ADMIN_ITEMS: readonly AdminNavItem[] = [
   { group: 'time-pay-leave', href: '/admin/leave', label: 'Leave', description: 'Leave banks, types, accrual policies and limits.', anyOf: ['leave.manage'], module: 'leave' },
   { group: 'time-pay-leave', href: '/admin/pay', label: 'Pay', description: 'Pay codes, employee groups, rates and pay rules.', anyOf: ['pay.manage'], module: 'pay' },
   { group: 'time-pay-leave', href: '/admin/leave/setup', label: 'Leave setup', description: 'Step-by-step: leave banks, leave types and accrual policies.', anyOf: ['leave.manage'], module: 'leave', wizard: 'leave-setup' },
+  { group: 'time-pay-leave', href: '/admin/holidays', label: 'Holidays', description: 'Paid holidays, their dates and how weekends are observed.', anyOf: ['pay.manage'], module: 'pay', wizard: 'holiday-setup' },
 
   // Training
   { group: 'training', href: '/admin/training', label: 'Training catalog', description: 'Categories, courses and hour requirements.', anyOf: ['training.course.manage'], module: 'training' },

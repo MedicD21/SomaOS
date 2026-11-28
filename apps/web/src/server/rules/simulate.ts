@@ -25,7 +25,14 @@ function column(r: PayResult | null, problem: string | null): PaySimColumn | nul
     hours: r.totalHours,
     amount: r.totalAmount,
     compHours: r.comp.hours,
-    lines: r.lines.map((l) => ({ code: l.code, multiplier: l.multiplier, hours: l.hours, amount: l.amount })),
+    compPaidOut: round2((r.comp.payouts ?? []).reduce((s, p) => s + p.hours, 0)),
+    compExpired: r.comp.expired ?? 0,
+    compOverCap: r.comp.overCapHours ?? 0,
+    notes: r.explain.map((e) => e.message),
+    lines: r.lines.map((l) => ({
+      code: l.code, multiplier: l.multiplier, hours: l.hours, amount: l.amount, source: l.source, compensated: l.compensated,
+      why: l.explain.map((e) => e.message),
+    })),
     problem: null,
   };
 }

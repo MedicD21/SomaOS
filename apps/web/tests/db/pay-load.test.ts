@@ -135,7 +135,7 @@ describe('loadPayPeriod', () => {
         const ot = Math.max(0, 24 * n - THRESHOLD);
         expect(ot).toBeGreaterThan(0);
         const riley = (await loadPayPeriod(tx, PERIOD)).rows.find((r) => r.memberId === d.rileyId)!;
-        expect(riley.result!.comp).toEqual({ bankKey: 'comp_time', hours: Math.round(ot * 1.5 * 100) / 100 });
+        expect(riley.result!.comp).toMatchObject({ bankKey: 'comp_time', hours: Math.round(ot * 1.5 * 100) / 100 });
         expect(riley.result!.lines.find((l) => l.code === 'ot')).toMatchObject({ compensated: true, amount: 0 });
       });
     });

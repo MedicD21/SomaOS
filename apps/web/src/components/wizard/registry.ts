@@ -27,6 +27,7 @@ export const WIZARDS = {
   'scheduling-setup': { title: 'Scheduling setup', href: '/admin/scheduling/setup', permission: 'scheduling.config.manage', progress: 'department' },
   'leave-setup': { title: 'Leave setup', href: '/admin/leave/setup', permission: 'leave.manage', progress: 'department' },
   'trade-rules': { title: 'Trade rules', href: '/admin/scheduling/trades/setup', permission: 'scheduling.config.manage', progress: 'department' },
+  'holiday-setup': { title: 'Add a holiday', href: '/admin/holidays/new', permission: 'pay.manage', progress: 'personal' },
 } as const satisfies Record<string, WizardMeta>;
 
 export type WizardKey = keyof typeof WIZARDS;

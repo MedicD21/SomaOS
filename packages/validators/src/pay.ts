@@ -15,6 +15,52 @@ const assignmentPay = z.object({
   minimumHours: z.number().min(0).max(48).optional(),
 });
 
+const payCodeKey = z.string().trim().min(1).max(40);
+const keyList = z.array(z.string().trim().min(1).max(40)).max(50);
+const money = z.number().min(0).max(100_000);
+
+export const LEAVE_OVERTIME_MODES = ['none', 'all', 'scheduled_only'] as const;
+
+/** Per leave type: how it counts toward overtime, and the code for the part above the threshold. */
+export const leaveOvertimeRuleSchema = z.object({
+  mode: z.enum(LEAVE_OVERTIME_MODES),
+  overtimePortionCode: payCodeKey.nullable().optional(),
+});
+
+/** A flat hourly add-on with its eligibility. */
+export const payAdderSchema = z.object({
+  key: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/, 'Use lowercase letters, digits and underscores'),
+  label: z.string().trim().min(1).max(80),
+  code: payCodeKey,
+  amountPerHour: z.number().gt(0).max(1000),
+  workTypes: z.array(z.enum(PAY_WORK_TYPES)).optional(),
+  minConsecutiveHours: z.number().min(0).max(96).nullable().optional(),
+  ranks: keyList.optional(),
+  roles: keyList.optional(),
+  includeInOvertimeRate: z.boolean(),
+});
+
+/** A yearly amount for holding a credential, paid in installments. */
+export const paySupplementSchema = z.object({
+  key: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/, 'Use lowercase letters, digits and underscores'),
+  label: z.string().trim().min(1).max(80),
+  code: payCodeKey,
+  credentialType: z.string().trim().min(1).max(40),
+  amountPerYear: money.gt(0),
+  installments: z.number().int().min(1).max(366),
+});
+
+/** How holidays on the department calendar are paid. */
+export const holidayPolicySchema = z.object({
+  payCode: payCodeKey,
+  defaultElection: z.enum(['pay', 'comp']),
+  compFactor: z.number().min(0).max(5),
+  electionWindow: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('pay_period') }),
+    z.object({ kind: z.literal('days'), days: z.number().int().min(0).max(366) }),
+  ]),
+});
+
 /** Mirrors `PayRules` in @soma/schedule-engine. */
 export const payRulesSchema = z
   .object({
@@ -32,11 +78,29 @@ export const payRulesSchema = z
       mode: z.enum(['never', 'always', 'member_choice']),
       multiplier,
       bankKey: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/).nullable(),
+      useMultiplier: z.number().min(0).max(5).optional(),
+      useByDays: z.number().int().min(1).max(3650).nullable().optional(),
+      cap: z.number().min(0).max(10_000).nullable().optional(),
+      payoutCode: payCodeKey.nullable().optional(),
     }),
+    leaveOvertime: z.record(z.string().regex(/^[a-z][a-z0-9_]{0,39}$/, 'Use a leave type key'), leaveOvertimeRuleSchema).optional(),
+    adders: z.array(payAdderSchema).max(50).optional(),
+    supplements: z.array(paySupplementSchema).max(50).optional(),
+    holidays: holidayPolicySchema.nullable().optional(),
   })
   .superRefine((r, ctx) => {
     if (r.compTime.mode !== 'never' && !r.compTime.bankKey) {
       ctx.addIssue({ code: 'custom', path: ['compTime', 'bankKey'], message: 'Choose the leave bank comp time is credited to' });
+    }
+    for (const [list, items] of [['adders', r.adders ?? []], ['supplements', r.supplements ?? []]] as const) {
+      const seen = new Set<string>();
+      items.forEach((it, i) => {
+        if (seen.has(it.key)) ctx.addIssue({ code: 'custom', path: [list, i, 'key'], message: 'Each key must be different' });
+        seen.add(it.key);
+      });
+    }
+    if (r.holidays?.defaultElection === 'comp' && !r.compTime.bankKey) {
+      ctx.addIssue({ code: 'custom', path: ['holidays', 'defaultElection'], message: 'Holiday comp needs a comp time leave bank' });
     }
   });
 export type PayRulesInput = z.infer<typeof payRulesSchema>;

@@ -11,6 +11,14 @@ const FULL_PAY = (() => {
     doc = setAt(doc, `assignments.${t}.countsTowardFlsa`, true);
     doc = setAt(doc, `assignments.${t}.minimumHours`, 1);
   }
+  doc = setAt(doc, 'compTime.useMultiplier', 1.5);
+  doc = setAt(doc, 'compTime.useByDays', 180);
+  doc = setAt(doc, 'compTime.cap', 160);
+  doc = setAt(doc, 'compTime.payoutCode', 'ot');
+  doc = setAt(doc, 'leaveOvertime', { vacation: { mode: 'scheduled_only', overtimePortionCode: 'ot' } });
+  doc = setAt(doc, 'adders', [{ key: 'a', label: 'A', code: 'reg', amountPerHour: 1, workTypes: ['acting'], minConsecutiveHours: 6, ranks: ['lt'], roles: ['fto'], includeInOvertimeRate: true }]);
+  doc = setAt(doc, 'supplements', [{ key: 's', label: 'S', code: 'reg', credentialType: 'cc', amountPerYear: 100, installments: 26 }]);
+  doc = setAt(doc, 'holidays', { payCode: 'reg', defaultElection: 'pay', compFactor: 1, electionWindow: { kind: 'days', days: 10 } });
   return doc;
 })();
 
