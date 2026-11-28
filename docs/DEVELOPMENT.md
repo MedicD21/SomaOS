@@ -847,3 +847,32 @@ permission or module is missing are skipped.
 ### Tests
 `packages/db/tests/setup-progress.test.ts`, `packages/validators/tests/wizards.test.ts`, `apps/web/tests/wizard-state.test.ts`,
 `apps/web/tests/admin-registry.test.ts`, `apps/web/e2e/admin-wizards.spec.ts`, `apps/web/e2e/admin-people.spec.ts`.
+
+## Inventory depth: cabinets, kits, schedules and maintenance
+
+Plan: `docs/superpowers/plans/2026-11-28-inventory-depth.md`. Migration `20261128000700_inventory_depth.sql`. Everything is
+department data entered through wizards: **Inventory setup** (`/admin/inventory/setup`), **Asset setup**
+(`/admin/assets/setup`) and **Checklist setup** (`/admin/checklists/setup`). The admin pages `/admin/inventory`,
+`/admin/assets` and `/admin/checklists` are overviews with archive/restore and a link to their wizard.
+
+- **Unit types are asset types.** A cabinet type lists items with a PAR; `unit_type_cabinets` says which cabinets a unit
+  type carries. A unit inspection (`/checks/unit/[assetId]`) counts each cabinet (on hand, expiry, lot) with
+  `app.record_cabinet_check`; lines below PAR open one supply request for the difference.
+- **Kits**: kit types with contents and PAR and the flags track-by-ID, sealed and inspect. Kits sit on a unit, with a
+  person, or in stock (`/inventory/kits`). `app.verify_kit` records presence (a sealed kit's seal must match);
+  `app.inspect_kit` counts the contents and records the new seal.
+- **Supply requests** (`/inventory`): open → filled or cancelled (`app.close_supply_request`, cancel needs a reason).
+  Filling does not move stock. The **reorder list** is `reorder_needed`: par levels where on hand ≤ `min`; order up to `par`.
+- **Multiple-choice checklist items**: `kind: 'choice'` with 2–20 options, each `pass | warn | fail`, optionally
+  `requires_comment`. Answers are `{ choice, comment }`; warnings are counted in `checklist_completions.warn_count`.
+  The builder in `checks/builder.tsx` sends the items as JSON; the old text format still parses.
+- **Checklist schedules** per unit type: daily, weekly on a weekday, or on demand, for chosen asset statuses. The view
+  `checklist_due` lists, per unit, whether the current period has a completion (department time zone).
+- **Maintenance**: maintenance types; schedules per asset type every N days after it was last done (or since in
+  service) or every year on a date. `app.record_maintenance` writes an asset `maintenance` event; `maintenance_due` gives
+  `overdue | due (30 days) | ok`.
+- Counts, count lines, kit events and supply request lines are append-only. No new permissions: configuration needs the
+  department-wide manage permission of its area; counts need `inventory.check.perform` at the unit.
+
+Tests: `packages/db/tests/inventory-depth.test.ts`, `packages/validators/tests/inventory-depth.test.ts`,
+`apps/web/e2e/inventory-depth.spec.ts`.
