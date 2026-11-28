@@ -164,7 +164,10 @@ test('inventory setup wizard, unit inspection, supply request, choice items and 
   await rec.getByRole('button', { name: 'Record maintenance' }).click();
   await expect(rec.getByRole('status')).toHaveText('Maintenance recorded');
   await page.goto('/assets');
-  await expect(page.getByRole('main')).not.toContainText(`${n('Depth Medic')}: ${n('Depth PM')}`);
+  // Done today with a 30-day interval: no longer overdue, due again within the 30-day window.
+  const pm = page.getByRole('list', { name: 'Maintenance due' }).locator(':scope > li', { hasText: n('Depth Medic') });
+  await expect(pm).toContainText('last done');
+  await expect(pm).toContainText('Due soon');
 
   // Overview pages list what the wizard set up.
   await page.goto('/admin/inventory');
