@@ -847,3 +847,47 @@ permission or module is missing are skipped.
 ### Tests
 `packages/db/tests/setup-progress.test.ts`, `packages/validators/tests/wizards.test.ts`, `apps/web/tests/wizard-state.test.ts`,
 `apps/web/tests/admin-registry.test.ts`, `apps/web/e2e/admin-wizards.spec.ts`, `apps/web/e2e/admin-people.spec.ts`.
+
+## CE renewal tracking
+
+Plan: `docs/superpowers/plans/2026-11-27-leave-audience-and-ce-renewal.md` §2, as built in
+`docs/superpowers/plans/2026-11-28-ce-renewal.md`. Pages: `/training/renewals`, `/training/renewals/[memberId]`
+(+ `/export?profile=&credential=&format=csv|pdf`), `/admin/training` (overview), `/admin/training/setup` (wizard).
+
+### Model (migration `20261128000600_ce_renewal.sql`)
+- **`ce_buckets`**: tenant-named components (e.g. National / Local / Individual) and topics (e.g. Airway). Names only.
+- **`ce_profiles`**: one key per renewal, many versions, attached to a **credential type**. `rules` jsonb:
+  `{totalHours, components:[{key,label,hours,topics:[{key,label,hours}]}], caps:[{format,maxHours}], overflow}`. Any
+  figure may be blank (null = unverified). Drafts are edited in place (`app.save_ce_profile_draft`); approval
+  (`app.approve_ce_profile`) needs every figure filled in **and a named source**, sets the effective date and ends the
+  earlier open version. Approved versions are frozen by a trigger; versions never overlap.
+- **`ce_course_credits`**: how a course counts (`profile_key` null = every profile; `hours` null = all attended hours).
+  Replacing archives the old lines. Courses gain `ce_course_number` and `delivery_format` (free-text code used by caps).
+- **`ce_allocation_overrides`**: append-only. `assign` / `exclude` / `auto` for one (enrollment, profile), with a reason.
+  Newest row wins. Department-wide `training.attendance.manage`; nobody overrides their own credit.
+- **No copy step.** Credit is read from `training_attendance_current` every time (`app.ce_class_credits`), so completing a
+  class applies it to every matching renewal, and corrections or cancellations flow through.
+- Reads are batched by member and scoped by `app.training_can_view_member`: `ce_renewal_credentials`,
+  `ce_class_credits`, `ce_planned_classes`, `ce_overrides`.
+
+### Evaluation (`packages/schedule-engine/src/ce-renewal.ts`)
+`ceRenewalStatus` is pure. Window = the member's current credential (issued to expires, inclusive; a renewal is a new
+row, so a fresh window). Oldest credits first; format caps; each hour used once per profile but counted in every
+profile; unknown components go to the overflow component; surplus beyond a component's minimum moves to overflow
+(newest untopiced hours first). Status: `met`, `on_track`, `due_soon` (90 days), `at_risk` (booked classes cannot cover
+what is left, within 180 days), `lapsed`. A blank figure marks the result unverified and never `met`.
+`pickCeProfileVersion` uses the approved version in effect on the expiry date, else the newest draft (shown as not
+approved). Glue and exports: `apps/web/src/server/training/ce-resolve.ts`; loaders `ce.ts`; PDF writer `src/server/pdf.ts`.
+
+### Who sees what
+Members: their own renewals. `training.compliance.view`: members in scope (unit or department), with filters by
+station, status and "expiring within N days". Configuration: department-wide `training.course.manage`.
+
+### Starter data
+`EXAMPLE_CE` in `packages/templates/src/training.ts`: buckets, and three draft profiles labelled **EXAMPLE … (unverified)**
+with every hour figure blank. No registry or state hour figure is in code or seed data.
+
+### Tests
+`packages/schedule-engine/tests/ce-renewal.test.ts`, `packages/db/tests/ce-renewal.test.ts`,
+`packages/validators/tests/ce.test.ts`, `packages/templates/tests/templates.test.ts`, `packages/db/tests/templates.test.ts`,
+`apps/web/tests/ce-resolve.test.ts`, `apps/web/tests/db/ce-renewals.test.ts`, `apps/web/e2e/training-renewals.spec.ts`.
