@@ -121,7 +121,7 @@ function Records(p: P) {
 function Attest(p: P) {
   return (
     <div className="space-y-4">
-      <blockquote className="whitespace-pre-line rounded-md border-l-4 border-line bg-bg p-4">{p.context.attestation}</blockquote>
+      <blockquote className="whitespace-pre-line rounded-md border border-line bg-bg p-4">{p.context.attestation}</blockquote>
       <WizardCheckbox step={p} name="agree" label="I have read and agree to this statement" />
       <WizardText step={p} name="name" label="Type your full name to sign" required autoComplete="name"
         hint={`As it appears on your record: ${p.context.memberName}.`} />
