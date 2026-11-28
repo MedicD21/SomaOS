@@ -347,7 +347,8 @@ export const importWizard: WizardDefinition<ImportContext> = {
       form: false,
       schema: (_c, data) =>
         z.object({ batchId: z.string().min(1, 'Upload a file first'), target: z.string() })
-          .refine((v) => v.target === data.target?.target, { path: ['batchId'], message: 'You chose a different kind of record. Upload the file again.' }),
+          .refine((v) => !v.batchId || v.target === data.target?.target, { path: ['batchId'], message: 'You chose a different kind of record. Upload the file again.' }),
+      defaults: () => ({ batchId: '', target: '' }),
       Component: UploadStep,
       summary: (v) => [{ label: 'File', value: `${s(v.fileName)} (${s(v.rowCount)} rows)` }],
     },

@@ -41,7 +41,6 @@ export default async function ImportPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold">Import from a spreadsheet</h1>
       <ImportWizard context={context} saved={saved} persist={persist} />
       <Card title="Recent imports">
         {batches.length === 0 ? (

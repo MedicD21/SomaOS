@@ -36,14 +36,14 @@ test('CSV import: upload, map, validate, dry run, commit in the background, repo
   // 2. Upload: Next is refused until a file is read.
   await page.getByRole('button', { name: 'Next' }).click();
   await expect(page.getByText('Upload a file first')).toBeVisible();
-  await page.getByLabel('CSV file').setInputFiles({ name: 'roster.csv', mimeType: 'text/csv', buffer: Buffer.from(CSV) });
+  await page.getByLabel('CSV file', { exact: true }).setInputFiles({ name: 'roster.csv', mimeType: 'text/csv', buffer: Buffer.from(CSV) });
   await page.getByRole('button', { name: 'Upload and read' }).click();
   await expect(page.getByText('Read 3 rows and 5 columns.')).toBeVisible();
   await page.getByRole('button', { name: 'Next' }).click();
 
   // 3. Mapping suggested from the headings; save it as a template.
-  await expect(page.getByLabel('Employee #')).toHaveValue('employeeNumber');
-  await expect(page.getByLabel('E-mail')).toHaveValue('email');
+  await expect(page.getByLabel('Employee #', { exact: true })).toHaveValue('employeeNumber');
+  await expect(page.getByLabel('E-mail', { exact: true })).toHaveValue('email');
   await page.getByLabel('Save these choices as a template (optional)').fill('E2E roster');
   await page.getByRole('button', { name: 'Save template' }).click();
   await expect(page.getByText('Saved as "E2E roster".')).toBeVisible();
