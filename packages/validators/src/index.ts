@@ -24,3 +24,4 @@ export * from './training';
 export * from './staffing';
 export * from './wizards';
 export * from './schedule-structure';
+export * from './trade-rules';

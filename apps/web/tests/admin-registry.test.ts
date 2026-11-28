@@ -51,6 +51,7 @@ describe('admin registry', () => {
       '/admin/scheduling/staffing',
       '/admin/scheduling/credential-types',
       '/admin/scheduling/setup',
+      '/admin/scheduling/trades',
     ]);
     expect(visibleAdminSections({ enabledModules: [], has: () => false })).toEqual([]);
   });

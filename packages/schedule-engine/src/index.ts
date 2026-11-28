@@ -11,3 +11,4 @@ export * from './simulate';
 export * from './training';
 export * from './staffing';
 export * from './daily';
+export * from './trade-rules';

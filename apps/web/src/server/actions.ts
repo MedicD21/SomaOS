@@ -38,9 +38,13 @@ const CUSTODY_MESSAGES =
 const TRAINING_MESSAGES =
   /^(not allowed: (training\.|scheduling\.roster\.edit required to use|credentials\.manage required to award)|unknown (training|enrollment|audience|attendance)|explain why|choose when the requirement|That training |That requirement overlaps|Only a (draft|scheduled) session|That session|You are (already|not) signed|The session has not|The correction window|Only enrolled|Enter the hours attended|Add a note explaining|Hours cannot be more|The end must|The roster time|.+ did not complete the required hours|the expiry cannot|the audience must)/i;
 
+/** Trade rules and trade no-shows: the functions word their own errors for people. */
+const TRADE_RULE_MESSAGES = /^(Trade rules?: |No-show: |Choose shifts worked by two different members)/;
+
 export function friendlyDbError(e: unknown): string {
   if (e instanceof ActionError) return e.message;
   const msg = e instanceof Error ? e.message : String(e);
+  if (TRADE_RULE_MESSAGES.test(msg)) return msg;
   if (/org unit cycle/.test(msg)) return 'A unit cannot be moved under itself or one of its own sub-units.';
   if (/cannot grant permissions you do not hold/.test(msg)) return 'You can only grant roles whose permissions you hold department-wide yourself.';
   if (/cannot remove last admin/.test(msg)) return 'cannot remove last admin: the department must keep at least one department-wide admin.';

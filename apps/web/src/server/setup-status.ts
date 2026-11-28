@@ -41,6 +41,7 @@ export const SETUP_PROBES: Record<string, Probe> = {
   '/admin/scheduling/seats': (tx) => exists(tx`select count(*)::int as n from seats where status = 'active'`),
   '/admin/scheduling/staffing': (tx) => config(tx, 'staffing.rules'),
   '/admin/scheduling/credential-types': (tx) => exists(tx`select count(*)::int as n from credential_types where status = 'active'`),
+  '/admin/scheduling/trades': (tx) => exists(tx`select count(*)::int as n from trade_rules`),
   '/admin/leave': (tx) => config(tx, 'leave.accrual'),
   '/admin/pay': (tx) => config(tx, 'pay.rules'),
   '/admin/training': (tx) => exists(tx`select count(*)::int as n from training_courses`),
