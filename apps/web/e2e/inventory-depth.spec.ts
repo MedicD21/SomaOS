@@ -143,7 +143,8 @@ test('inventory setup wizard, unit inspection, supply request, choice items and 
   await expect(run1.getByRole('status')).toHaveText('Check recorded');
   await page.goto('/checks');
   await expect(page.getByRole('list', { name: 'Recent checks' }).locator(':scope > li').first()).toContainText('Fuel: Low (Captain notified)');
-  await expect(page.getByRole('list', { name: 'Checks due' })).not.toContainText(n('Depth Medic'));
+  // The list disappears when nothing is due, so check the whole "Due now" section.
+  await expect(page.locator('section[aria-labelledby="due"]')).not.toContainText(n('Depth Medic'));
 
   // The shortfall is a supply request; filling it closes it.
   await page.goto('/inventory');
