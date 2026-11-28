@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { sql } from './db';
-import { expectAccessible, login, loginAdmin } from './helpers';
+import { expectAccessible, login, loginAdmin, openLeaveSetupStep } from './helpers';
 
 const POLICY = {
   period: { kind: 'monthly' },
@@ -16,25 +16,45 @@ const POLICY = {
   carryover: { max: 40, resetOn: '01-01' },
 };
 
-test('admin manages leave banks, types, policy versions and balances', async ({ page }) => {
+test.beforeAll(async () => {
+  await sql`update setup_progress set discarded_at = now()
+            where wizard_key = 'leave-setup' and completed_at is null and discarded_at is null`;
+});
+
+test('admin sets up leave banks, types, use limits and policies in the wizard, then balances on the overview', async ({ page }) => {
+  test.setTimeout(120_000);
   await loginAdmin(page);
   await page.goto('/admin/leave');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Leave');
   await expectAccessible(page);
+  await page.getByRole('link', { name: 'Set up leave step by step' }).click();
+  await expect(page).toHaveURL(/\/admin\/leave\/setup$/);
 
-  // Banks and types
+  // Step 1: banks
+  await openLeaveSetupStep(page, 'Leave banks');
+  await expectAccessible(page);
   const bank = page.getByRole('form', { name: 'Add leave bank' });
   await bank.getByLabel('Label').fill('Personal days');
   await bank.getByRole('button', { name: 'Add bank' }).click();
   await expect(bank.getByRole('status')).toHaveText('Added Personal days');
   await expect(page.getByRole('list', { name: 'Leave banks' })).toContainText('Personal days');
 
+  // Step 2: leave types, with a use limit ("2 uses per calendar year, at least 2 h each")
+  await page.getByRole('button', { name: 'Next' }).click();
+  await expect(page.locator('#leave-setup-heading')).toHaveText('Leave types');
   const type = page.getByRole('form', { name: 'Add leave type' });
   await type.getByLabel('Label').fill('Personal day');
   await type.getByLabel('Draws from').selectOption({ label: 'Personal days' });
   await type.getByLabel('Days of notice').fill('3');
+  await type.getByLabel('Most uses (optional)').fill('2');
+  await type.getByRole('button', { name: 'Add leave type' }).click();
+  await expect(type).toContainText('Choose the period the uses are counted over');
+  await type.getByLabel('Counted over').selectOption('calendar_year');
+  await type.getByLabel('Minimum hours per use (optional)').fill('2');
   await type.getByRole('button', { name: 'Add leave type' }).click();
   await expect(type.getByRole('status')).toHaveText('Added Personal day');
+  await expect(page.getByRole('list', { name: 'Leave types' }).getByRole('listitem').filter({ hasText: 'Personal day' }))
+    .toContainText('2 uses per calendar year, at least 2 h each');
 
   // Officer-only types are hidden from crew; the toggle under Manage changes it later.
   await type.getByLabel('Label').fill('Admin leave');
@@ -43,11 +63,21 @@ test('admin manages leave banks, types, policy versions and balances', async ({ 
   await expect(type.getByRole('status')).toHaveText('Added Admin leave');
   const types = page.getByRole('list', { name: 'Leave types' });
   await expect(types.getByRole('listitem').filter({ hasText: 'Admin leave' })).toContainText('officers and admin only');
-  await types.getByText('Manage Personal day').click();
+  await types.getByText('Change Personal day').click();
   const audience = page.getByRole('form', { name: 'Who can request Personal day' });
   await audience.getByLabel('Who can request Personal day').selectOption('officer');
   await audience.getByRole('button', { name: 'Save' }).click();
   await expect(audience.getByRole('status')).toHaveText('Now officers and admin only');
+  await expectAccessible(page);
+
+  // Step 3: accrual policies. The new bank has no policy yet, so Next explains what is missing.
+  await page.getByRole('button', { name: 'Next' }).click();
+  await expect(page.locator('#leave-setup-heading')).toHaveText('Accrual policies');
+  await page.getByRole('button', { name: 'Next' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Save a policy for: Personal days' })).toBeVisible();
+  const personal = page.getByRole('form', { name: 'Edit Personal days policy' });
+  await personal.getByRole('button', { name: 'Save draft' }).click();
+  await expect(personal.getByRole('status')).toContainText('Saved draft v1');
 
   // Policy: starter template values are drafts, invalid JSON is explained, valid JSON saves
   const editor = page.getByRole('form', { name: 'Edit Vacation policy' });
@@ -76,7 +106,7 @@ test('admin manages leave banks, types, policy versions and balances', async ({ 
   const result = page.getByTestId('simulation-result');
   await expect(result.getByRole('table')).toContainText('14 h');
   await expect(result).toContainText('No policy is approved for this bank yet');
-  await expect(result.getByRole('row')).toHaveCount(13);
+  await expect(result.getByRole('row')).toHaveCount(13); // a year of monthly periods plus the header
   await expectAccessible(page);
 
   // Approve from a date
@@ -87,6 +117,15 @@ test('admin manages leave banks, types, policy versions and balances', async ({ 
   await expect(page.getByTestId('policy-status-vacation')).toContainText('Approved');
   await expect(page.getByTestId('policy-status-vacation')).toContainText('from 2026-01-01');
   await expectAccessible(page);
+
+  // Finish: the review lists each section, and the overview shows the result.
+  await page.getByRole('button', { name: 'Next' }).click();
+  await expect(page.locator('#leave-setup-heading')).toHaveText('Finish');
+  await page.getByRole('button', { name: 'Finish leave setup' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Leave setup is complete.' })).toBeVisible();
+  await page.getByRole('link', { name: 'Leave overview' }).click();
+  await expect(page.getByTestId('policy-status-vacation')).toContainText('Approved');
+  await expect(page.getByRole('list', { name: 'Leave types' })).toContainText('2 uses per calendar year, at least 2 h each');
 
   // Manual adjustment lands in the member's balance and in the ledger list
   const adj = page.getByRole('form', { name: 'Adjust a balance' });

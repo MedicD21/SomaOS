@@ -7,7 +7,8 @@ import type { VersionView } from '@/components/rule-builder/CompareVersions';
 import { Button } from '@/components/ui/button';
 import { Wizard, type SavedProgress, type StepProps, type WizardDefinition } from '@/components/wizard';
 import { approvePolicy, savePolicy, simulateAccrualPolicy } from '../actions';
-import { AddBankForm, AddLeaveTypeForm, TypeAudienceForm, TypeUseLimitForm, describeUseLimit, type UseLimit } from '../forms';
+import { AddBankForm, AddLeaveTypeForm, TypeAudienceForm, TypeUseLimitForm } from '../forms';
+import { describeUseLimit, type UseLimit } from '@/lib/leave-use-limit';
 
 type Option = { id: string; label: string };
 

@@ -1,6 +1,7 @@
 'use client';
 import { ActionForm } from '@/components/action-form';
 import { Field, Input, Select } from '@/components/ui/field';
+import type { UseLimit } from '@/lib/leave-use-limit';
 import { addBank, addLeaveLimit, addLeaveType, adjustBalance, decideExpiry, setBankArchived, setLimitArchived, setTypeArchived, setTypeAudience, setTypeUseLimit } from './actions';
 
 type Opt = { id: string; label: string };
@@ -106,18 +107,6 @@ export function TypeAudienceForm({ id, label, audience }: { id: string; label: s
       )}
     </ActionForm>
   );
-}
-
-export type UseLimit = { count: number | null; period: 'calendar_year' | 'rolling_12_months' | null; minHours: number | null };
-
-const PERIOD_LABEL: Record<string, string> = { calendar_year: 'per calendar year', rolling_12_months: 'per 12 months (rolling)' };
-
-/** "2 uses per calendar year, at least 2 h each", in words; null when there is no limit. */
-export function describeUseLimit(l: UseLimit): string | null {
-  const parts: string[] = [];
-  if (l.count !== null && l.period) parts.push(`${l.count} ${l.count === 1 ? 'use' : 'uses'} ${PERIOD_LABEL[l.period]}`);
-  if (l.minHours !== null) parts.push(`at least ${l.minHours} h each`);
-  return parts.length ? parts.join(', ') : null;
 }
 
 function UseLimitFields({ prefix, errors, current }: { prefix: string; errors: Record<string, string | undefined>; current?: UseLimit }) {

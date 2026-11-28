@@ -4,7 +4,8 @@ import { Forbidden } from '@/components/forbidden';
 import { Card } from '@/components/ui/card';
 import { check, getRequestContext, withCtxDb } from '@/server/context';
 import { loadBanks, loadPendingExpiryReviews, loadPolicyVersions, loadTypes, policyStatus } from '@/server/leave/admin-data';
-import { AddLimitForm, AdjustForm, ArchiveBankForm, ArchiveLimitForm, ArchiveTypeForm, ExpiryDecisionForms, describeUseLimit } from './forms';
+import { AddLimitForm, AdjustForm, ArchiveBankForm, ArchiveLimitForm, ArchiveTypeForm, ExpiryDecisionForms } from './forms';
+import { describeUseLimit } from '@/lib/leave-use-limit';
 
 type Limit = { id: string; label: string; max: number; unit: string | null; shift: string | null; type: string | null; from: string; archived: boolean };
 type Entry = { id: string; when: string; member: string; bank: string; kind: string; hours: number; note: string | null };

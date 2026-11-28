@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { sql } from './db';
-import { expectAccessible, loginAdmin } from './helpers';
+import { expectAccessible, loginAdmin, openLeaveSetupStep } from './helpers';
 
 const RULES = {
   payPeriod: { kind: 'fixed_days', days: 14, anchor: '2026-01-01' },
@@ -131,8 +131,10 @@ test('leave policy: change a tier in the guided form, simulate a member, approve
   await sql`insert into config_versions (tenant_id, kind, key, version, status, effective, payload)
             values (${t!.id}, 'leave.accrual', 'vacation', 1, 'approved',
                     tstzrange('2026-01-01'::date::timestamp at time zone 'America/New_York', null), ${sql.json(POLICY)})`;
+  await sql`update setup_progress set discarded_at = now()
+            where wizard_key = 'leave-setup' and completed_at is null and discarded_at is null`;
   await loginAdmin(page);
-  await page.goto('/admin/leave');
+  await openLeaveSetupStep(page, 'Accrual policies');
   const editor = page.getByRole('form', { name: 'Edit Vacation policy' });
   // Tier 2 earns 14 h today (see the leave admin spec); make it 15.
   await expect(editor.getByRole('list', { name: 'Tiers' }).getByRole('listitem')).toHaveCount(2);

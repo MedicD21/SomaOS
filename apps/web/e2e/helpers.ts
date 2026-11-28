@@ -37,3 +37,19 @@ export async function openAdminNavItem(page: Page, group: string, item: string):
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
   await nav.getByRole('link', { name: item, exact: true }).click();
 }
+
+/**
+ * Opens the leave setup wizard (/admin/leave/setup) and presses Next until the step titled `title` shows.
+ * The wizard resumes where the department left it, so this works from any saved step before `title`.
+ */
+export async function openLeaveSetupStep(page: Page, title: 'Leave banks' | 'Leave types' | 'Accrual policies'): Promise<void> {
+  await page.goto('/admin/leave/setup');
+  const heading = page.locator('#leave-setup-heading');
+  await expect(heading).toBeVisible();
+  for (let i = 0; i < 3 && (await heading.textContent()) !== title; i++) {
+    const before = (await heading.textContent()) ?? '';
+    await page.getByRole('button', { name: 'Next' }).click();
+    await expect(heading).not.toHaveText(before);
+  }
+  await expect(heading).toHaveText(title);
+}
