@@ -343,3 +343,29 @@ begin
 end $$;
 revoke execute on function app.reopen_pay_period(uuid, text) from public, anon;
 grant execute on function app.reopen_pay_period(uuid, text) to authenticated;
+
+-- Pay eligibility facts -------------------------------------------------------------------------
+
+-- What hourly add-ons and supplements check, for pay viewers (who may not hold credentials.view or
+-- admin rights): each member's rank key, the keys of roles granted on p_on, and the credential type
+-- keys valid on p_on. Returns nothing for callers without department-wide pay.view / pay.manage.
+create or replace function app.pay_member_facts(p_members uuid[], p_on date)
+returns table (member_id uuid, rank_key text, role_keys text[], credential_keys text[])
+language sql stable security definer set search_path = '' as $$
+  select m.id,
+         r.key,
+         coalesce((select array_agg(distinct ro.key order by ro.key)
+                   from public.role_grants g join public.roles ro on ro.id = g.role_id and ro.tenant_id = g.tenant_id
+                   where g.tenant_id = m.tenant_id and g.member_id = m.id
+                     and g.valid @> (p_on::timestamp at time zone t.timezone)), '{}'),
+         coalesce((select array_agg(distinct ct.key order by ct.key)
+                   from public.member_credentials c join public.credential_types ct on ct.id = c.type_id and ct.tenant_id = c.tenant_id
+                   where c.tenant_id = m.tenant_id and c.member_id = m.id and c.status = 'active'
+                     and c.issued_on <= p_on and (c.expires_on is null or c.expires_on >= p_on)), '{}')
+  from public.members m
+  join public.tenants t on t.id = m.tenant_id
+  left join public.ranks r on r.id = m.rank_id and r.tenant_id = m.tenant_id
+  where m.tenant_id = app.tenant_id() and m.id = any(p_members) and app.can_view_pay()
+$$;
+revoke execute on function app.pay_member_facts(uuid[], date) from public, anon;
+grant execute on function app.pay_member_facts(uuid[], date) to authenticated;

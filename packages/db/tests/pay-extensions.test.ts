@@ -238,3 +238,26 @@ describe('close and reopen with payouts and expiries', () => {
     });
   });
 });
+
+describe('pay member facts', () => {
+  it('gives pay viewers rank, roles and valid credentials; nothing to others', async () => {
+    await withAdmin(async (tx) => {
+      const { t, member } = await world(tx);
+      const viewer = await person(tx, t, { perms: ['pay.view'] });
+      const [rank] = await tx<{ id: string }[]>`insert into ranks (tenant_id, key, label, sort) values (${t}, 'lt', 'Lieutenant', 1) returning id`;
+      await tx`update members set rank_id = ${rank!.id} where id = ${member.m}`;
+      await grantRole(tx, t, member.m, await createRole(tx, t, 'fto', []));
+      const [ct] = await tx<{ id: string }[]>`insert into credential_types (tenant_id, key, label, validity) values (${t}, 'cc', 'Critical care', '{"kind":"none"}') returning id`;
+      const [old] = await tx<{ id: string }[]>`insert into credential_types (tenant_id, key, label, validity) values (${t}, 'old', 'Old', '{"kind":"none"}') returning id`;
+      await tx`insert into member_credentials (tenant_id, member_id, type_id, issued_on, expires_on)
+               values (${t}, ${member.m}, ${ct!.id}, '2020-01-01', null), (${t}, ${member.m}, ${old!.id}, '2020-01-01', '2021-01-01')`;
+      await asUser(tx, { sub: viewer.u, tenant_id: t }, async () => {
+        const [f] = await tx<{ rank_key: string; role_keys: string[]; credential_keys: string[] }[]>`select * from app.pay_member_facts(${[member.m]}::uuid[], current_date)`;
+        expect(f).toMatchObject({ rank_key: 'lt', role_keys: ['fto'], credential_keys: ['cc'] });
+      });
+      await asUser(tx, { sub: member.u, tenant_id: t }, async () => {
+        expect(await tx`select * from app.pay_member_facts(${[member.m]}::uuid[], current_date)`).toHaveLength(0);
+      });
+    });
+  });
+});

@@ -47,6 +47,9 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
   const { result, prev, next } = data;
   const canManage = check(ctx, 'pay.manage').allowed;
   const credits = compCredits(result.rows);
+  const earned = credits.filter((c) => (c.kind ?? 'earn') === 'earn');
+  const paidOut = credits.filter((c) => c.kind === 'payout');
+  const expiring = credits.filter((c) => c.kind === 'expire');
   const unresolved = result.rows.filter((r) => r.problem).length;
   const last = addDays(result.period.endExclusive, -1);
   const totalHours = result.rows.reduce((s, r) => s + (r.result?.totalHours ?? 0), 0);
@@ -82,9 +85,11 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
         canManage && (
           <Card title="Close this pay period">
             <p className="mb-3 text-sm text-muted">
-              Closing freezes these numbers and locks the dates against changes. {credits.length
-                ? `It will credit comp time: ${credits.map((c) => `${c.name} ${hrs(c.hours)}`).join(', ')}.`
+              Closing freezes these numbers and locks the dates against changes. {earned.length
+                ? `It will credit comp time: ${earned.map((c) => `${c.name} ${hrs(c.hours)}`).join(', ')}.`
                 : 'No comp time will be credited.'}
+              {paidOut.length > 0 && ` It will pay out comp time: ${paidOut.map((c) => `${c.name} ${hrs(c.hours)}`).join(', ')}.`}
+              {expiring.length > 0 && ` Comp time past its use-by date will expire: ${expiring.map((c) => `${c.name} ${hrs(c.hours)}`).join(', ')}.`}
             </p>
             {unresolved > 0 ? (
               <p className="text-sm text-danger">{unresolved} member{unresolved === 1 ? '' : 's'} could not be calculated (see below). Fix that before closing.</p>

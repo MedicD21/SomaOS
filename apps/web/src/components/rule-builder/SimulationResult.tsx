@@ -1,4 +1,4 @@
-import type { AccrualSim, PaySim, PaySimColumn, PatternSim, SimResult } from './sim-types';
+import type { AccrualSim, PaySim, PaySimColumn, PatternSim, SimLine, SimResult } from './sim-types';
 
 const usd = (n: number | null): string => (n === null ? '—' : new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n));
 const hrs = (n: number): string => `${Math.round(n * 100) / 100} h`;
@@ -39,10 +39,22 @@ function PayResult({ sim }: { sim: PaySim }) {
                     <details className="font-normal">
                       <summary className="cursor-pointer text-xs underline">Show pay codes for {r.name}</summary>
                       <ul className="mt-1 space-y-1 text-xs">
-                        <li>Approved: {r.approved?.lines.map((l) => `${l.code} ${hrs(l.hours)} at ${l.multiplier}×`).join(', ') || 'none'}</li>
-                        <li>Draft: {r.draft?.lines.map((l) => `${l.code} ${hrs(l.hours)} at ${l.multiplier}×`).join(', ') || 'none'}</li>
-                        {r.draft && r.draft.compHours > 0 && <li>Draft comp time: {hrs(r.draft.compHours)}</li>}
+                        <li>Approved: {r.approved?.lines.map(lineText).join(', ') || 'none'}</li>
+                        <li>Draft: {r.draft?.lines.map(lineText).join(', ') || 'none'}</li>
+                        {r.draft && r.draft.compHours > 0 && <li>Draft comp time credited: {hrs(r.draft.compHours)}</li>}
+                        {r.draft && (r.draft.compPaidOut ?? 0) > 0 && <li>Draft comp paid out: {hrs(r.draft.compPaidOut ?? 0)}</li>}
+                        {r.draft && (r.draft.compExpired ?? 0) > 0 && <li>Draft comp expiring: {hrs(r.draft.compExpired ?? 0)}</li>}
+                        {r.draft && (r.draft.compOverCap ?? 0) > 0 && <li>Draft overtime paid in cash at the comp cap: {hrs(r.draft.compOverCap ?? 0)}</li>}
                       </ul>
+                      {r.draft && (r.draft.lines.some((l) => l.why?.length) || r.draft.notes?.length) ? (
+                        <details className="mt-1">
+                          <summary className="cursor-pointer text-xs underline">Why (draft) for {r.name}</summary>
+                          <ul className="mt-1 list-disc space-y-1 pl-4 text-xs">
+                            {r.draft.lines.flatMap((l) => (l.why ?? []).map((w) => <li key={`${l.code}-${l.source}-${w}`}>{w}</li>))}
+                            {(r.draft.notes ?? []).map((n) => <li key={n}>{n}</li>)}
+                          </ul>
+                        </details>
+                      ) : null}
                     </details>
                   ) : null}
                 </th>
@@ -68,6 +80,16 @@ function PayResult({ sim }: { sim: PaySim }) {
       </div>
     </div>
   );
+}
+
+const SOURCE_LABEL: Record<string, string> = {
+  leave: 'leave', holiday: 'holiday', adder: 'add-on', supplement: 'supplement', comp_payout: 'comp payout', callback_minimum: 'minimum',
+};
+
+function lineText(l: SimLine): string {
+  if (l.source === 'supplement') return `${l.code} ${l.amount === null ? '' : usd(l.amount)} (supplement)`;
+  const tag = [l.source ? SOURCE_LABEL[l.source] : null, l.compensated ? 'as comp' : null].filter(Boolean).join(', ');
+  return `${l.code} ${hrs(l.hours)} at ${l.multiplier}×${tag ? ` (${tag})` : ''}`;
 }
 
 function AccrualResult({ sim }: { sim: AccrualSim }) {

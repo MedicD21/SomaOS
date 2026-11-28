@@ -3,15 +3,23 @@ import type { Tx } from '@/server/db';
 import { ActionError } from '@/server/errors';
 import { calculatePayPeriod, type Period } from './load';
 
-export type CompCredit = { memberId: string; name: string; bankKey: string; hours: number };
+export type CompCredit = { memberId: string; name: string; bankKey: string; hours: number; kind?: 'earn' | 'payout' | 'expire'; requestId?: string };
 
-/** Comp time the pay engine says each member earned in the period (what closing will credit). */
+/**
+ * Comp bank postings the pay engine says closing makes: comp earned, approved payouts paid, and comp
+ * hours past their use-by date. All hours are positive; the kind decides the sign in the ledger.
+ */
 export function compCredits(rows: Awaited<ReturnType<typeof calculatePayPeriod>>['rows']): CompCredit[] {
-  return rows.flatMap((r) =>
-    r.result?.comp.bankKey && r.result.comp.hours > 0
-      ? [{ memberId: r.memberId, name: r.name, bankKey: r.result.comp.bankKey, hours: r.result.comp.hours }]
-      : [],
-  );
+  return rows.flatMap((r): CompCredit[] => {
+    const c = r.result?.comp;
+    if (!c?.bankKey) return [];
+    const base = { memberId: r.memberId, name: r.name, bankKey: c.bankKey };
+    return [
+      ...(c.hours > 0 ? [{ ...base, hours: c.hours, kind: 'earn' as const }] : []),
+      ...(c.payouts ?? []).map((p) => ({ ...base, hours: p.hours, kind: 'payout' as const, requestId: p.id })),
+      ...((c.expired ?? 0) > 0 ? [{ ...base, hours: c.expired!, kind: 'expire' as const }] : []),
+    ];
+  });
 }
 
 /**
@@ -29,7 +37,7 @@ export async function closePayPeriod(tx: Tx, period: Period): Promise<{ id: stri
   }
   const credits = compCredits(live.rows);
   const snapshot = { period: live.period, rows: live.rows };
-  const comp = credits.map((c) => ({ member_id: c.memberId, bank_key: c.bankKey, hours: c.hours }));
+  const comp = credits.map((c) => ({ member_id: c.memberId, bank_key: c.bankKey, hours: c.hours, kind: c.kind ?? 'earn', request_id: c.requestId ?? null }));
   const [row] = await tx<{ id: string }[]>`
     select app.close_pay_period(${period.start}::date, ${period.endExclusive}::date, ${tx.json(snapshot as never)}, ${tx.json(comp as never)}) as id`;
   return { id: row!.id, credits };
