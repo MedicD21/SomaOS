@@ -847,3 +847,47 @@ permission or module is missing are skipped.
 ### Tests
 `packages/db/tests/setup-progress.test.ts`, `packages/validators/tests/wizards.test.ts`, `apps/web/tests/wizard-state.test.ts`,
 `apps/web/tests/admin-registry.test.ts`, `apps/web/e2e/admin-wizards.spec.ts`, `apps/web/e2e/admin-people.spec.ts`.
+
+## Trade rules
+
+Plan: `docs/superpowers/plans/2026-11-28-trade-rules.md`. Pages: **Admin → Scheduling → Trades** (`/admin/scheduling/trades`),
+wizard `/admin/scheduling/trades/setup` (key `trade-rules`, department-wide progress, needs `scheduling.config.manage`).
+
+Every rule is optional (off until set) and generic; a department switches on what its contract says.
+
+| Rule | Setting | Checked |
+|---|---|---|
+| Eligibility | minimum combined balance across chosen leave banks | both members |
+| Payback window | most days between the two shifts of the swap (both dates are always recorded) | the trade |
+| Continuous hours | most hours in a row including the traded shift (shifts that touch end to start count as one stretch) | both members |
+| Vehicle warning | after N h in a row: "must not drive" | warning only, never blocks |
+| Same-day trades | a shift given away that starts within N h; at most M per rolling K months (pending and approved count; withdrawn, declined, denied do not) | the member giving it away |
+| Normal schedule only | both shifts must be type `regular` (overtime, holdover, already-traded shifts cannot be traded) | both shifts |
+| No-show bar | N no-shows within W months bar the member for B months | both members |
+
+- **Enforced in SQL** by a `before insert or update of status` trigger on `shift_trades` (`app.trade_rules_guard`): when a trade
+  is requested, and again when the counterparty accepts. The first failing rule refuses with `Trade rule: <reason>`. Reasons that
+  reveal another member's leave balance or no-show history are replaced by a neutral sentence for the other party.
+  `request_trade` / `respond_trade` were not changed.
+- **Same-day trades:** the trigger freezes `requester_unforeseen` / `counterparty_unforeseen` on the trade (so changing the rule
+  later does not rewrite history) and notifies the duty officers: members holding `scheduling.roster.edit` department-wide or over
+  the shift's station (`duty_officer_notified_at`).
+- **No-shows** (`trade_no_shows`): an officer with roster edit at the shift's station records one after the shift starts
+  (`app.record_trade_no_show`). The shift's hours are charged, unpaid, as a negative `adjust` ledger entry to the configured bank of
+  the member who traded the shift away (default) or of the no-show. `app.void_trade_no_show` (reason required) reverses the charge
+  and lifts any bar it caused. Rows are never deleted.
+- **Storage:** `trade_rules` (one row per department) and `trade_rule_banks` (removed banks are kept with `included = false`);
+  written only by `app.save_trade_rules(jsonb)`; audited; readable by every member. `app.trade_rules_doc()` returns the
+  document (`TradeRules` in `@soma/validators`). Rules take effect when saved; history is in the audit log (no effective dating).
+- **Explain:** `app.trade_rule_check` returns one row per rule and member (`rule`, `severity` block/warn/info, `ok`, `message`).
+  The wizard's **Try it** step calls `app.preview_trade_rules` (department-wide `scheduling.config.manage`) with the draft rules,
+  so the preview is exactly what enforcement would say. `describeTradeRules` (`@soma/schedule-engine`) gives one sentence per rule.
+- **Overtime flag (pay integration point):** `tradeHoursCountTowardOvertime` is stored on `trade_rules` and readable by
+  `tradeHoursCountTowardOvertime(tx)` in `apps/web/src/server/scheduling/trade-rules.ts`. The pay engine is not changed here: the pay
+  rules owner applies it with `withTradeOvertimeFlag(payRules, flag)` (`@soma/schedule-engine`, sets
+  `assignments.trade.countsTowardFlsa`) before `computePay`. Until then the pay rules' own `trade` setting decides.
+- **Not yet:** crediting the absent member "as if worked" in pay; making a no-show shift unpaid in pay (the ledger charge is
+  recorded, pay does not read it yet); a gap tolerance for "continuous" hours; effective-dated rule versions; showing rule
+  reasons to members before they propose (they see the refusal reason).
+- **Tests:** `packages/db/tests/trade-rules.test.ts`, `packages/validators/tests/trade-rules.test.ts`,
+  `packages/schedule-engine/tests/trade-rules.test.ts`, `apps/web/e2e/trade-rules.spec.ts`.

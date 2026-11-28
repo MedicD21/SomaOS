@@ -173,9 +173,9 @@ export type TradeRulesWizardData = {
   eligibility: { on: boolean; bankIds: string[]; minHours: string };
   payback: { on: boolean; maxDays: string };
   hours: { capOn: boolean; maxHours: string; vehicleOn: boolean; vehicleHours: string };
-  sameDay: { on: boolean; withinHours: string; max: string; months: string; notify: boolean };
+  same_day: { on: boolean; withinHours: string; max: string; months: string; notify: boolean };
   schedule: { regularOnly: boolean };
-  noShow: { bankId: string; charge: 'absent_for' | 'no_show'; barOn: boolean; barCount: string; windowMonths: string; barMonths: string };
+  no_show: { bankId: string; charge: 'absent_for' | 'no_show'; barOn: boolean; barCount: string; windowMonths: string; barMonths: string };
   overtime: { countsTowardOvertime: boolean };
 };
 
@@ -190,12 +190,12 @@ export function tradeRulesToWizard(r: TradeRules): TradeRulesWizardData {
       capOn: r.maxContinuousHours !== null, maxHours: typed(r.maxContinuousHours),
       vehicleOn: r.vehicleWarningHours !== null, vehicleHours: typed(r.vehicleWarningHours),
     },
-    sameDay: {
+    same_day: {
       on: r.unforeseen !== null, withinHours: typed(r.unforeseen?.withinHours), max: typed(r.unforeseen?.max),
       months: typed(r.unforeseen?.months), notify: r.unforeseen?.notifyDutyOfficer ?? true,
     },
     schedule: { regularOnly: r.regularScheduleOnly },
-    noShow: {
+    no_show: {
       bankId: r.noShow.bankId ?? '', charge: r.noShow.charge, barOn: r.noShow.bar !== null,
       barCount: typed(r.noShow.bar?.count), windowMonths: typed(r.noShow.bar?.windowMonths), barMonths: typed(r.noShow.bar?.barMonths),
     },
@@ -211,9 +211,9 @@ export function tradeRulesFromWizard(data: Partial<Record<keyof TradeRulesWizard
   const e = tradeEligibilityStepSchema.parse(data.eligibility ?? {});
   const p = tradePaybackStepSchema.parse(data.payback ?? {});
   const h = tradeHoursStepSchema.parse(data.hours ?? {});
-  const u = tradeSameDayStepSchema.parse(data.sameDay ?? {});
+  const u = tradeSameDayStepSchema.parse(data.same_day ?? {});
   const sc = tradeScheduleStepSchema.parse(data.schedule ?? {});
-  const n = tradeNoShowStepSchema.parse(data.noShow ?? {});
+  const n = tradeNoShowStepSchema.parse(data.no_show ?? {});
   const o = tradeOvertimeStepSchema.parse(data.overtime ?? {});
   return tradeRulesSchema.parse({
     eligibility: e.on ? { bankIds: e.bankIds, minHours: e.minHours } : null,

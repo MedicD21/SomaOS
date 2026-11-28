@@ -244,9 +244,9 @@ export const tradeRulesWizard: WizardDefinition<TradeRulesContext> = {
       ],
     },
     {
-      key: 'sameDay', title: 'Same-day trades', description: 'Trades made at short notice.',
+      key: 'same_day', title: 'Same-day trades', description: 'Trades made at short notice.',
       help: 'A trade is same-day for a member when the shift they give away starts within the hours you set. Withdrawn, declined and denied trades do not count toward the limit.',
-      schema: tradeSameDayStepSchema, defaults: (c) => c.initial.sameDay, Component: SameDay,
+      schema: tradeSameDayStepSchema, defaults: (c) => c.initial.same_day, Component: SameDay,
       summary: (v) => on(v.on)
         ? [{ label: 'Same-day trades', value: `Within ${str(v.withinHours)} h: at most ${str(v.max)} per ${str(v.months)} months${on(v.notify) ? ', duty officer notified' : ''}` }]
         : off('Same-day trades'),
@@ -257,9 +257,9 @@ export const tradeRulesWizard: WizardDefinition<TradeRulesContext> = {
       summary: (v) => [{ label: 'Normal schedule only', value: on(v.regularOnly) ? 'Yes' : 'No' }],
     },
     {
-      key: 'noShow', title: 'No-shows', description: 'What happens when the member covering a trade does not show.',
+      key: 'no_show', title: 'No-shows', description: 'What happens when the member covering a trade does not show.',
       help: 'An officer records a no-show on the Trades page after the shift starts. The charge can be voided with a reason, which gives the hours back.',
-      schema: tradeNoShowStepSchema, defaults: (c) => c.initial.noShow, Component: NoShow,
+      schema: tradeNoShowStepSchema, defaults: (c) => c.initial.no_show, Component: NoShow,
       summary: (v, _d, c) => [
         { label: 'No-show charge', value: str(v.bankId) ? `${bankName(c, str(v.bankId))}, unpaid (${v.charge === 'no_show' ? 'the no-show' : 'the member who traded away'})` : 'None' },
         { label: 'No-show bar', value: on(v.barOn) ? `${str(v.barCount)} within ${str(v.windowMonths)} months bars for ${str(v.barMonths)} months` : 'Off' },
