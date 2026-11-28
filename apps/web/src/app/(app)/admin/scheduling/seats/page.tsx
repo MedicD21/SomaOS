@@ -1,6 +1,9 @@
 import { Forbidden } from '@/components/forbidden';
 import { Card } from '@/components/ui/card';
 import { check, getRequestContext, withCtxDb } from '@/server/context';
+import Link from 'next/link';
+import { describeSplit, loadStructureLists } from '@/server/scheduling/structure';
+import { SeatSplitsForm } from '../setup/forms';
 import { SeatForm, SeatStatusForm, type Option, type SeatValues } from './forms';
 
 export default async function SeatsPage() {
@@ -23,7 +26,9 @@ export default async function SeatsPage() {
       from seats s order by s.status, s.sort, s.label`)],
     ranks: [...(await tx<Option[]>`select id, label from ranks order by sort`)],
     types: [...(await tx<{ id: string; label: string; status: string }[]>`select id, label, status from credential_types order by label`)],
+    structure: await loadStructureLists(tx),
   }));
+  const splitInfo = new Map(data.structure.seats.map((s) => [s.id, s]));
 
   const typeLabel = new Map(data.types.map((ty) => [ty.id, ty.label]));
   const rankLabel = new Map(data.ranks.map((r) => [r.id, r.label]));
@@ -47,6 +52,10 @@ export default async function SeatsPage() {
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-bold">Seats</h1>
+      <p className="text-sm text-muted">
+        Positions each unit staffs, what they require, and how a seat may be split into pieces.{' '}
+        <Link className="font-semibold underline" href="/admin/scheduling/setup">Run scheduling setup</Link> for a guided walk through patterns, schedules, seats and splits.
+      </p>
       <Card title="Add a seat">
         {unitOptions.length === 0 ? <p className="text-muted">Create org units first.</p> : (
           <SeatForm units={unitOptions} ranks={data.ranks} types={activeTypes} />
@@ -64,6 +73,7 @@ export default async function SeatsPage() {
                   <th scope="col" className="py-2 pr-3">Seat</th>
                   <th scope="col" className="pr-3">Requires</th>
                   <th scope="col" className="pr-3">Minimum rank</th>
+                  <th scope="col" className="pr-3">Splits</th>
                   <th scope="col"><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
@@ -81,7 +91,20 @@ export default async function SeatsPage() {
                       {s.minRankId ? rankLabel.get(s.minRankId) : '—'}
                       {s.minRankId && s.actingAllowed && <span className="block text-xs text-muted">Acting allowed</span>}
                     </td>
+                    <td className="py-2 pr-3">
+                      {(() => {
+                        const info = splitInfo.get(s.id);
+                        if (!info || info.splits.length === 0) return <span className="text-muted">Not split</span>;
+                        return <ul className="space-y-1">{info.splits.map((x) => <li key={x.label}>{x.label}: {describeSplit(x, info.shiftStart, info.shiftHours)}</li>)}</ul>;
+                      })()}
+                    </td>
                     <td className="space-y-2 py-2">
+                      {splitInfo.get(s.id) && (
+                        <details>
+                          <summary className="inline-flex min-h-11 cursor-pointer items-center underline">Splits for {s.label}</summary>
+                          <SeatSplitsForm seat={{ id: s.id, label: s.label }} initial={splitInfo.get(s.id)!.splits} shiftStart={splitInfo.get(s.id)!.shiftStart} />
+                        </details>
+                      )}
                       <details>
                         <summary className="inline-flex min-h-11 cursor-pointer items-center underline">Edit {s.label}</summary>
                         <SeatForm seat={s} units={unitOptions} ranks={data.ranks} types={typesFor(s)} />
