@@ -88,6 +88,7 @@ export const ADMIN_ITEMS: readonly AdminNavItem[] = [
 
   // Training
   { group: 'training', href: '/admin/training', label: 'Training catalog', description: 'Categories, courses and hour requirements.', anyOf: ['training.course.manage'], module: 'training' },
+  { group: 'training', href: '/admin/training/setup', label: 'Training setup', description: 'Step by step: categories, CE credit, courses, renewal profiles and requirements.', anyOf: ['training.course.manage'], module: 'training', wizard: 'training-setup' },
 
   // Documents and forms
   { group: 'documents', href: '/admin/form-definitions', label: 'Form builder', description: 'Build, version and publish forms.', anyOf: ['forms.manage'], module: 'forms' },

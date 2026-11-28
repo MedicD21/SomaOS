@@ -21,6 +21,7 @@ export const NAV: NavItem[] = [
   { href: '/time', label: 'Time', module: 'pay', anyOf: ['scheduling.roster.edit', 'pay.manage'] },
   { href: '/training', label: 'Training', module: 'training', anyOf: ['training.session.view', 'training.session.manage'] },
   { href: '/training/compliance', label: 'Compliance', module: 'training', anyOf: ['training.compliance.view'] },
+  { href: '/training/renewals', label: 'Renewals', module: 'training', anyOf: ['training.session.view', 'training.compliance.view'] },
   { href: '/documents', label: 'Documents', module: 'documents', anyOf: ['documents.view', 'documents.manage'] },
   { href: '/sogs', label: 'SOGs', module: 'documents', anyOf: ['sog.acknowledge', 'sog.report', 'sog.assign'] },
   { href: '/forms', label: 'Forms', module: 'forms', anyOf: ['forms.submit', 'forms.approve', 'forms.manage', 'forms.view_all'] },
