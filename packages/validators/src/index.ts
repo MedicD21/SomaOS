@@ -27,3 +27,4 @@ export * from './schedule-structure';
 export * from './trade-rules';
 export * from './admin-wizards';
 export * from './timesheets';
+export * from './ce';

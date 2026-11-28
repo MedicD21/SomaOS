@@ -120,4 +120,23 @@ describe('applyTemplate', () => {
       expect(c).toEqual({ codes: 12, leave_codes: 7, groups: 1, rules: 1, not_draft: 0 });
     });
   });
+
+  it('CE examples are unapproved drafts with every hour figure blank, and applying twice adds nothing', async () => {
+    await withAdmin(async (tx) => {
+      const t = await createTenant(tx);
+      const u = await createTestUser(tx);
+      const admin = { userId: u, firstName: 'Dana', lastName: 'Chief' };
+      await applyTemplate(tx, t, TEMPLATES['career-3-platoon'], admin);
+      await applyTemplate(tx, t, TEMPLATES['career-3-platoon'], admin);
+      const profiles = await tx<{ status: string; is_example: boolean; complete: boolean; label: string }[]>`
+        select status, is_example, app.ce_rules_complete(rules) as complete, label from ce_profiles where tenant_id = ${t}`;
+      expect(profiles.length).toBe(3);
+      for (const p of profiles) expect(p).toMatchObject({ status: 'draft', is_example: true, complete: false });
+      const [c] = await tx<{ buckets: number; credits: number }[]>`
+        select (select count(*)::int from ce_buckets where tenant_id = ${t}) as buckets,
+               (select count(*)::int from ce_course_credits where tenant_id = ${t}) as credits`;
+      expect(c).toEqual({ buckets: 8, credits: 1 });
+    });
+  });
 });
+

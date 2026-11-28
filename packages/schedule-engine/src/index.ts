@@ -13,3 +13,4 @@ export * from './staffing';
 export * from './daily';
 export * from './trade-rules';
 export * from './holidays';
+export * from './ce-renewal';
