@@ -49,6 +49,7 @@ export const SETUP_PROBES: Record<string, Probe> = {
   '/admin/checklists': (tx) => exists(tx`select count(*)::int as n from checklist_templates`),
   '/admin/inventory': (tx) => exists(tx`select count(*)::int as n from items`),
   '/admin/custody': (tx) => exists(tx`select count(*)::int as n from cs_items`),
+  '/admin/scheduling/setup': (tx) => exists(tx`select count(*)::int as n from schedule_settings`),
 };
 
 export type ItemStatus = { status: SetupStatus | null; detail: string | null };

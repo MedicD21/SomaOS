@@ -50,6 +50,7 @@ describe('admin registry', () => {
       '/admin/scheduling/seats',
       '/admin/scheduling/staffing',
       '/admin/scheduling/credential-types',
+      '/admin/scheduling/setup',
     ]);
     expect(visibleAdminSections({ enabledModules: [], has: () => false })).toEqual([]);
   });
