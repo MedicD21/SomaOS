@@ -66,6 +66,9 @@ export const PERMISSIONS = {
   'training.attendance.manage': { label: 'Mark or correct any attendance, including your own and old sessions', module: 'training', sensitive: 'HR' },
   'training.compliance.view': { label: 'See who is due or overdue for required training', module: 'training', sensitive: 'HR' },
   'notifications.send': { label: 'Send notifications', module: 'notifications' },
+  // Time sign-off: members sign their own pay-period time sheet; approvers act on the steps they cover.
+  'timesheet.sign': { label: 'Review and sign your own time sheet', module: 'pay' },
+  'timesheet.approve': { label: 'Approve, return or correct time sheets', module: 'pay', sensitive: 'HR' },
 } as const satisfies Record<string, PermissionInfo>;
 
 export type Permission = keyof typeof PERMISSIONS;

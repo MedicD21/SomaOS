@@ -33,6 +33,7 @@ export const WIZARDS = {
   'new-form': { title: 'New form', href: '/admin/form-definitions/new-form', permission: 'forms.manage', progress: 'personal' },
   'custody-setup': { title: 'Controlled-substance setup', href: '/admin/custody/setup', permission: 'custody.manage', progress: 'department' },
   'new-role': { title: 'New role', href: '/admin/roles/new', permission: 'admin.roles.manage', progress: 'personal' },
+  'time-signoff-setup': { title: 'Time sign-off setup', href: '/admin/time-signoff/setup', permission: 'pay.manage', progress: 'department' },
 } as const satisfies Record<string, WizardMeta>;
 
 export type WizardKey = keyof typeof WIZARDS;

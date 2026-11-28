@@ -44,6 +44,7 @@ export const SETUP_PROBES: Record<string, Probe> = {
   '/admin/scheduling/trades': (tx) => exists(tx`select count(*)::int as n from trade_rules`),
   '/admin/leave': (tx) => config(tx, 'leave.accrual'),
   '/admin/pay': (tx) => config(tx, 'pay.rules'),
+  '/admin/time-signoff': (tx) => exists(tx`select count(*)::int as n from time_signoff_policies`),
   '/admin/training': (tx) => exists(tx`select count(*)::int as n from training_courses`),
   '/admin/form-definitions': (tx) => exists(tx`select count(*)::int as n from form_definitions`),
   '/admin/assets': (tx) => exists(tx`select count(*)::int as n from asset_types`),
