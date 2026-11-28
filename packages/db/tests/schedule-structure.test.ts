@@ -61,7 +61,7 @@ describe('schedule groups, unit links, seat splits and settings', () => {
       });
 
       await as(tx, t, admin, async () => {
-        const [{ id }] = await tx<{ id: string }[]>`select app.save_schedule_group(null, 'command', 'Command units', 'command', 2) as id`;
+        const [{ id }] = await tx<[{ id: string }]>`select app.save_schedule_group(null, 'command', 'Command units', 'command', 2) as id`;
         await expectDbError(tx, /pattern key/i, () => tx`select app.save_schedule_group(null, 'bad', 'Bad', 'Not A Key', 1)`);
         await expectDbError(tx, /already/, () => tx`select app.save_schedule_group(null, 'command', 'Again', 'command', 1)`);
         await tx`select app.save_schedule_group(${id}, 'command', 'Command', 'command', 3)`;
@@ -103,7 +103,7 @@ describe('saved schedule views', () => {
       const b = await person(tx, t);
       let id = '';
       await as(tx, t, a, async () => {
-        [{ id }] = await tx<{ id: string }[]>`select app.save_schedule_view_pref('daily', 'Medic units', ${tx.json({ group: 'medic' })}) as id`;
+        [{ id }] = await tx<[{ id: string }]>`select app.save_schedule_view_pref('daily', 'Medic units', ${tx.json({ group: 'medic' })}) as id`;
         const [again] = await tx<{ id: string }[]>`select app.save_schedule_view_pref('daily', 'medic units', ${tx.json({ group: 'all' })}) as id`;
         expect(again!.id).toBe(id);
         await expectDbError(tx, /view/, () => tx`select app.save_schedule_view_pref('weekly', 'x', '{}'::jsonb)`);
@@ -132,9 +132,9 @@ describe('partial open-shift claims', () => {
     const ft2 = await person(tx, t, ['scheduling.openshift.claim'], 'career_full_time');
     const pt = await person(tx, t, ['scheduling.openshift.claim'], 'career_part_time');
     await as(tx, t, officer, () => tx`select app.save_schedule_settings('06:00', ${tx.json({ career_full_time: 18 })})`);
-    const [{ id: open }] = await as(tx, t, officer, () => tx<{ id: string }[]>`
+    const [{ id: open }] = await as(tx, t, officer, () => tx<[{ id: string }]>`
       select app.post_open_shift(${seat}, date_trunc('hour', now()) + interval '10 days', date_trunc('hour', now()) + interval '11 days', 'overtime', 'Vacation cover') as id`);
-    const [{ lo }] = await tx<{ lo: Date }[]>`select lower(during) as lo from open_shifts where id = ${open}`;
+    const [{ lo }] = await tx<[{ lo: Date }]>`select lower(during) as lo from open_shifts where id = ${open}`;
     const h = (n: number) => new Date(lo.getTime() + n * 3.6e6).toISOString();
     return { t, seat, officer, ft, ft2, pt, open, h };
   }
@@ -157,9 +157,9 @@ describe('partial open-shift claims', () => {
   it('approving a piece fills it and re-posts the rest, moving claims that fit the rest', async () => {
     await withAdmin(async (tx) => {
       const w = await world(tx);
-      const [{ id: am }] = await as(tx, w.t, w.ft, () => tx<{ id: string }[]>`select app.claim_open_shift_part(${w.open}, ${w.h(0)}, ${w.h(12)}, null) as id`);
-      const [{ id: pm }] = await as(tx, w.t, w.ft2, () => tx<{ id: string }[]>`select app.claim_open_shift_part(${w.open}, ${w.h(12)}, ${w.h(24)}, null) as id`);
-      const [{ id: whole }] = await as(tx, w.t, w.pt, () => tx<{ id: string }[]>`select app.claim_open_shift(${w.open}, null) as id`);
+      const [{ id: am }] = await as(tx, w.t, w.ft, () => tx<[{ id: string }]>`select app.claim_open_shift_part(${w.open}, ${w.h(0)}, ${w.h(12)}, null) as id`);
+      const [{ id: pm }] = await as(tx, w.t, w.ft2, () => tx<[{ id: string }]>`select app.claim_open_shift_part(${w.open}, ${w.h(12)}, ${w.h(24)}, null) as id`);
+      const [{ id: whole }] = await as(tx, w.t, w.pt, () => tx<[{ id: string }]>`select app.claim_open_shift(${w.open}, null) as id`);
 
       await as(tx, w.t, w.officer, () => tx`select app.decide_claim(${am}, true, null)`);
 
@@ -187,7 +187,7 @@ describe('partial open-shift claims', () => {
   it('a whole claim still fills the whole open shift', async () => {
     await withAdmin(async (tx) => {
       const w = await world(tx);
-      const [{ id }] = await as(tx, w.t, w.pt, () => tx<{ id: string }[]>`select app.claim_open_shift(${w.open}, null) as id`);
+      const [{ id }] = await as(tx, w.t, w.pt, () => tx<[{ id: string }]>`select app.claim_open_shift(${w.open}, null) as id`);
       await as(tx, w.t, w.officer, () => tx`select app.decide_claim(${id}, true, null)`);
       const opens = await tx<{ status: string }[]>`select status from open_shifts where seat_id = ${w.seat}`;
       expect(opens).toEqual([{ status: 'filled' }]);
