@@ -114,8 +114,11 @@ export function projectAccrual(
 
 /** How many accrual periods start within the year from `from` (12 monthly, 26 or 27 two-week periods). */
 export function periodsInAYear(period: AccrualPolicy['period'], from: IsoDate): number {
-  const end = addYears(from, 1);
-  return accrualPeriods(period, from, end).filter((p) => p.start < end).length;
+  // Count from the start of the period containing `from`, so a mid-period start still gives 12 monthly
+  // (or 26–27 two-week) periods instead of also counting the partial period at the far end.
+  const anchor = accrualPeriods(period, from, addDays(from, 1))[0]?.start ?? from;
+  const end = addYears(anchor, 1);
+  return accrualPeriods(period, anchor, end).filter((p) => p.start >= anchor && p.start < end).length;
 }
 
 export type PatternComparison = {

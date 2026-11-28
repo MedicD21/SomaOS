@@ -109,6 +109,8 @@ describe('projectAccrual', () => {
 describe('periodsInAYear', () => {
   it('12 monthly periods, 26 or 27 two-week periods', () => {
     expect(periodsInAYear({ kind: 'monthly' }, '2026-01-01')).toBe(12);
+    // A mid-month start is still one year of monthly periods, not 13.
+    expect(periodsInAYear({ kind: 'monthly' }, '2026-01-15')).toBe(12);
     expect(periodsInAYear({ kind: 'fixed_days', days: 14, anchor: '2026-01-02' }, '2026-01-02')).toBe(27);
   });
 });
