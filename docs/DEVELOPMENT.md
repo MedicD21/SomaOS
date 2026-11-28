@@ -847,3 +847,46 @@ permission or module is missing are skipped.
 ### Tests
 `packages/db/tests/setup-progress.test.ts`, `packages/validators/tests/wizards.test.ts`, `apps/web/tests/wizard-state.test.ts`,
 `apps/web/tests/admin-registry.test.ts`, `apps/web/e2e/admin-wizards.spec.ts`, `apps/web/e2e/admin-people.spec.ts`.
+
+## Time sign-off (pay-period time sheets)
+
+Plan: `docs/superpowers/plans/2026-11-28-time-signoff.md`. Pages: `/timesheets` (my periods), `/timesheets/[start]`
+(guided sign-off), `/timesheets/approvals`, `/timesheets/board`, `/admin/time-signoff` and `/admin/time-signoff/setup`
+(wizard). Module `pay`. Migration `20261128000800_time_signoff.sql`.
+
+### What happens
+- **Member (guided, `timesheet.sign`):** from the last day of a pay period, a member opens the period and walks two steps:
+  each time record (start, stop, unit, position, pay code or leave type, worked or time off, hours) is marked **Hours
+  verified** or **Different hours** with the hours and a note; then they read the department's statement, tick to agree
+  and type their name. The records are re-read by `app.sign_time_sheet` at the moment of signing and stored as a snapshot
+  with the statement and approval chain in force.
+- **Records** are the pay calculation's inputs (`app.time_signoff_record_rows`): scheduled shifts (not kelly days), shifts
+  given up for approved leave, and active time entries, dated by local start day. The pay code comes from the group's
+  pay rules approved on the period's first day (`assignments.<type>.code` → `pay_codes.label`); leave shows its leave type.
+- **Approval chain (`timesheet.approve`):** up to 5 steps, each `covering` (a grant covering the member's station and
+  shift, same rule as time entries) or `department` (department-wide grant). Each step **approves**, **returns** with a
+  comment (the member is notified and signs again as a new submission), or **corrects** (approves with corrections: each
+  is a new `time_record_corrections` row holding the original record). Nobody approves their own sheet; one person never
+  takes two steps of the same submission. No steps = signing is final.
+- **Status board:** payroll (`pay.view`/`pay.manage`) and department-wide approvers see everyone with time in the period;
+  covering approvers see their members (`app.time_signoff_board`). Status is the view `time_sheet_status`
+  (`not_signed`, `pending`, `returned`, `approved`).
+- **Payroll close:** policy `close_mode` `off` / `warn` / `block` and `close_requires` `signed` / `approved`. Warn shows the
+  outstanding members on `/pay` and needs **Close anyway**; block hides the button and the database refuses the close
+  (trigger `time_signoff_close_guard` on `pay_period_closes`).
+- **Reminders:** worker job `time-signoff-reminders` (daily) works out pay periods that ended in the last 35 days from the
+  approved `default` pay rules and calls `app.send_time_signoff_reminders`, which reminds members with time who have not
+  signed (or were returned), every `reminder_every_days` from the period's last day, logged per day; closed periods are
+  skipped. The message says overdue after `deadline_days`.
+
+### Rules
+- Every table is append-only (`app.insert_only_guard`), audited, with no direct writes; the policy is versioned by
+  inserting a new row (the newest is in force). Signed submissions keep the statement and chain they were signed under.
+- Corrections do **not** change pay automatically: payroll applies them (void and re-record a time entry, or change the
+  roster). The approvals page and board show them.
+- Starter roles: `timesheet.sign` for working roles; `timesheet.approve` for company officers, shift commanders and chief
+  officers (appended in `packages/templates/src/roles.ts`). Existing departments add them under Admin → Roles.
+
+### Tests
+`packages/db/tests/time-signoff.test.ts`, `packages/validators/tests/timesheets.test.ts`,
+`apps/worker/tests/db/time-signoff-reminders.test.ts`.
