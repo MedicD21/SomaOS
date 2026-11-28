@@ -8,6 +8,7 @@ import { ensureAccrualJob, runAccruals } from './jobs/leave-accrual';
 import { ensureReadingReminderJob, sendReadingReminders } from './jobs/reading-reminders';
 import { ensureTrainingReminderJob, sendTrainingReminders } from './jobs/training-reminders';
 import { ensureTimeSignoffReminderJob, sendTimeSignoffReminders } from './jobs/time-signoff-reminders';
+import { CSV_IMPORT_KIND, CSV_IMPORT_UNDO_KIND, runCsvImport, runCsvImportUndo } from './jobs/csv-import';
 import { runOnce, type Handlers } from './runner';
 
 const env = (k: string): string => {
@@ -35,6 +36,8 @@ const handlers: Handlers = {
   'reading-reminders': async () => void (await sendReadingReminders(sql, new Date())),
   'training-reminders': async () => void (await sendTrainingReminders(sql, new Date())),
   'time-signoff-reminders': async () => void (await sendTimeSignoffReminders(sql, new Date())),
+  [CSV_IMPORT_KIND]: (p) => runCsvImport(sql, p),
+  [CSV_IMPORT_UNDO_KIND]: (p) => runCsvImportUndo(sql, p),
 };
 
 // Bootstrap the self-rescheduling daily scan (no-op when one is already pending).

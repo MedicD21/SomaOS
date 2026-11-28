@@ -17,6 +17,7 @@
     "@soma/auth": "workspace:*",
     "@soma/config-core": "workspace:*",
     "@soma/custom-fields": "workspace:*",
+    "@soma/importers": "workspace:*",
     "@soma/schedule-engine": "workspace:*",
     "@soma/validators": "workspace:*",
     "@supabase/ssr": "^0.12.7",

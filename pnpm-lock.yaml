@@ -53,6 +53,9 @@ importers:
       '@soma/custom-fields':
         specifier: workspace:*
         version: link:../../packages/custom-fields
+      '@soma/importers':
+        specifier: workspace:*
+        version: link:../../packages/importers
       '@soma/schedule-engine':
         specifier: workspace:*
         version: link:../../packages/schedule-engine
@@ -117,6 +120,9 @@ importers:
 
   apps/worker:
     dependencies:
+      '@soma/importers':
+        specifier: workspace:*
+        version: link:../../packages/importers
       '@soma/schedule-engine':
         specifier: workspace:*
         version: link:../../packages/schedule-engine
@@ -171,6 +177,28 @@ importers:
       '@soma/validators':
         specifier: workspace:*
         version: link:../validators
+      '@types/node':
+        specifier: ^26.6.6
+        version: 26.6.6
+
+  packages/importers:
+    dependencies:
+      '@soma/auth':
+        specifier: workspace:*
+        version: link:../auth
+      '@soma/schedule-engine':
+        specifier: workspace:*
+        version: link:../schedule-engine
+      '@soma/validators':
+        specifier: workspace:*
+        version: link:../validators
+      postgres:
+        specifier: ^4.1.1
+        version: 4.1.1
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
       '@types/node':
         specifier: ^26.6.6
         version: 26.6.6

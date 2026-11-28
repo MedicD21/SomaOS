@@ -1102,3 +1102,52 @@ with every hour figure blank. No registry or state hour figure is in code or see
 `packages/schedule-engine/tests/ce-renewal.test.ts`, `packages/db/tests/ce-renewal.test.ts`,
 `packages/validators/tests/ce.test.ts`, `packages/templates/tests/templates.test.ts`, `packages/db/tests/templates.test.ts`,
 `apps/web/tests/ce-resolve.test.ts`, `apps/web/tests/db/ce-renewals.test.ts`, `apps/web/e2e/training-renewals.spec.ts`.
+## CSV import (admin wizard)
+
+Plan: `docs/superpowers/plans/2026-11-28-csv-import-wizard.md`. Page: `/admin/import` (Admin → People → Import); one import:
+`/admin/import/<id>` (progress, rows, report, undo).
+
+### Steps
+1. **What to import**: members, credentials, training courses or inventory items (only targets whose module is on and whose
+   permission the caller holds).
+2. **Upload**: a CSV parsed on the server (`decodeCsv` / `parseCsv` in `@soma/importers`): at most 2 MB, 5000 rows, 100
+   columns, 2000 characters per cell; binary files refused; UTF-8 with a Windows-1252 fallback. Stored as a **draft**
+   (`app.create_import_draft`), cells as uploaded.
+3. **Match the columns**: suggested from the headings (field key, label and aliases, ignoring case and punctuation). Choices
+   can be saved as a named template (`app.save_import_template`; same name replaces) and reused.
+4. **Check every row** with the target's validator, which uses the app's own zod schemas (`memberSchema`,
+   `memberCredentialRowSchema`, `trainingCourseSchema`, `itemSchema`); problems are listed per row and cell. A key repeated
+   within the file (same employee number, SKU…) is refused. Rows with problems are skipped only after ticking a box.
+5. **Dry run**: create / update / skip / cannot-import counts, read-only.
+6. **Commit**: the server validates and plans again, stores the plan (`app.queue_import_batch`, idempotent) and queues the
+   worker job `csv-import`. The batch page refreshes until it finishes and offers the per-row **report** (CSV; the original
+   cells plus result, details and record id; formulas defused with `csvCell`).
+7. **Undo** (`app.request_import_undo`, job `csv-import-undo`): created members are marked separated (unless they have signed
+   in), credentials revoked, courses archived (`app.archive_training_course`), items archived; updates are reversed only when
+   the record still has the imported values. Nothing is ever deleted.
+
+### Rules
+- **Blank cells never erase** a stored value; on create, defaults apply (employment type `other`, item category `medical`,
+  unit `each`, minimum attendance 100 %). Dates: `YYYY-MM-DD` or `M/D/YYYY`; impossible dates are refused.
+- Matching: members by employee number, else email (both given and pointing at different members = error); credentials by
+  member (employee number or email) + type + issue date (same = skip; a different date is a renewal); courses by key (made
+  from the name when there is no key column); items by SKU, else name.
+- **Writes run as the user**: the worker opens one transaction per row with the importer's claims and `role authenticated`,
+  checks the target's permission department-wide (`app.has_permission_dept`), then writes through the same statements and SQL
+  functions as the admin pages (RLS, scope checks and the audit trigger apply; the audit reason is `CSV import: <file>`). The
+  row's result is recorded in the same transaction, so retries never apply a row twice. If the user loses the permission,
+  the rest of the batch fails with a message.
+- Tables `import_templates`, `import_batches`, `import_rows`: readable by holders of the batch's target permission; no direct
+  writes; batches and templates audited (`import_rows` is itself the per-row log).
+- Credentials also need `credentials.view` (finding an already recorded credential reads `member_credentials`).
+
+### Add a target
+Write `packages/importers/src/targets/<name>.ts` implementing `ImportTarget` (fields with aliases, `permission`, `module`,
+`loadRefs`, `validate` with the app's zod schema, `fileKeys`, `plan`, `write`, `undo`), append it to `IMPORT_TARGETS` in
+`registry.ts`, add validation tests to `packages/importers/tests/targets.test.ts` and a job test to
+`apps/worker/tests/db/csv-import.test.ts`. The wizard, tables and jobs are generic. If the nav item's `anyOf` in
+`admin-registry.ts` does not yet cover the new permission, append it.
+
+### Tests
+`packages/importers/tests/{csv,targets}.test.ts`, `packages/db/tests/csv-import.test.ts`,
+`apps/worker/tests/db/csv-import.test.ts`, `apps/web/e2e/admin-import.spec.ts`.
