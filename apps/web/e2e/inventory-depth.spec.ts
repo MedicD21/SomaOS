@@ -152,7 +152,8 @@ test('inventory setup wizard, unit inspection, supply request, choice items and 
   const req = requests.locator(':scope > li', { hasText: n('Depth Medic') });
   await expect(req).toContainText(`${n('Depth gauze')}: 3 pack`);
   await req.getByRole('button', { name: 'Save' }).click();
-  await expect(req.getByRole('status')).toHaveText('Marked filled');
+  // A filled request leaves the open list.
+  await expect(req).toHaveCount(0);
 
   // Maintenance never recorded since the asset went in service 60 days ago is overdue.
   await page.goto('/assets');
