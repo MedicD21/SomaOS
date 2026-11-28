@@ -38,7 +38,8 @@ async function commandSchedule(tx: Tx, d: Demo): Promise<{ unitId: string }> {
                    ${tx.json({ ...base!.payload, shiftStart: '07:30' } as never)})`;
   const [unit] = await tx<{ id: string }[]>`select id from org_units where tenant_id = ${d.tenantId} and name = 'Engine 1'`;
   await asUser(tx, { sub: d.userId, tenant_id: d.tenantId }, async () => {
-    const [{ id }] = await tx<{ id: string }[]>`select app.save_schedule_group(null, 'command', 'Command', 'command', 1) as id`;
+    const [group] = await tx<{ id: string }[]>`select app.save_schedule_group(null, 'command', 'Command', 'command', 1) as id`;
+    const id = group!.id;
     await tx`select app.set_unit_schedule_group(${unit!.id}, ${id})`;
   });
   return { unitId: unit!.id };

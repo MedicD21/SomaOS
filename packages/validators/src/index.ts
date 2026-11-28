@@ -25,3 +25,4 @@ export * from './staffing';
 export * from './wizards';
 export * from './schedule-structure';
 export * from './trade-rules';
+export * from './admin-wizards';

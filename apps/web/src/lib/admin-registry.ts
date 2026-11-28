@@ -95,6 +95,8 @@ export const ADMIN_ITEMS: readonly AdminNavItem[] = [
 
   // Documents and forms
   { group: 'documents', href: '/admin/form-definitions', label: 'Form builder', description: 'Build, version and publish forms.', anyOf: ['forms.manage'], module: 'forms' },
+  { group: 'documents', href: '/admin/documents', label: 'Document library', description: 'Folders, who sees them, SOG numbering and reading rules.', anyOf: ['documents.manage'], module: 'documents', wizard: 'document-library-setup' },
+  { group: 'documents', href: '/admin/sogs', label: 'SOGs', description: 'Publish SOGs step by step and see who has read them.', anyOf: ['documents.publish', 'sog.assign', 'sog.report'], module: 'documents' },
 
   // Inventory and assets
   { group: 'inventory', href: '/admin/assets', label: 'Asset types', description: 'Kinds of apparatus and equipment.', anyOf: ['inventory.asset.manage'], module: 'inventory' },

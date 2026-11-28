@@ -63,6 +63,7 @@ test('members, custom fields, roles, scoped grants, access check and audit', asy
   // Role
   await page.goto('/admin/roles');
   await expectAccessible(page);
+  await page.getByText('Advanced: add a role by picking permissions').click();
   const role = page.getByRole('form', { name: 'Add role' });
   await role.getByLabel('Label').fill('Shift Scheduler');
   await role.getByLabel('View members').check();

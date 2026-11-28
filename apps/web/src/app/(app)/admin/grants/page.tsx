@@ -1,4 +1,5 @@
 import { PERMISSIONS } from '@soma/auth';
+import { AdminOverview } from '@/components/admin-overview';
 import { Forbidden } from '@/components/forbidden';
 import { Card } from '@/components/ui/card';
 import { check, getRequestContext, withCtxDb } from '@/server/context';
@@ -28,9 +29,21 @@ export default async function GrantsPage() {
   const scopeLabel = (g: GrantRow) => (g.scope_kind === 'department' ? 'Whole department' : g.scope_kind === 'self' ? 'Own records' : g.unit ?? '—');
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold">Grants</h1>
-      <Card title="Give a role to a member"><AddGrantForm members={[...data.members]} roles={[...data.roles]} units={[...data.units]} shifts={[...data.shifts]} /></Card>
-      <Card title="Why can / can't someone do something?"><CheckAccessForm members={[...data.members]} permissions={permissions} units={[...data.units]} shifts={[...data.shifts]} /></Card>
+      <AdminOverview
+        title="Grants"
+        what="A grant gives one member one role, for the whole department, one station or unit (and everything under it), or only their own records, optionally only on one shift and for a set time. What a member may do is the sum of their grants."
+        facts={[
+          { label: 'Current and upcoming grants', value: String(data.grants.length) },
+          { label: 'Roles available', value: String(data.roles.length) },
+        ]}
+        next={[
+          { href: '#give-role', label: 'Give a role to a member', primary: true },
+          { href: '/admin/roles/new', label: 'Create a new role first' },
+          { href: '#check-access', label: 'Check why someone can or cannot do something' },
+        ]}
+      />
+      <div id="give-role" className="scroll-mt-4"><Card title="Give a role to a member"><AddGrantForm members={[...data.members]} roles={[...data.roles]} units={[...data.units]} shifts={[...data.shifts]} /></Card></div>
+      <div id="check-access" className="scroll-mt-4"><Card title="Why can / can't someone do something?"><CheckAccessForm members={[...data.members]} permissions={permissions} units={[...data.units]} shifts={[...data.shifts]} /></Card></div>
       <Card title="Current and upcoming grants">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">

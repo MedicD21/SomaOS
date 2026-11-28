@@ -1,3 +1,4 @@
+import { AdminOverview } from '@/components/admin-overview';
 import { Forbidden } from '@/components/forbidden';
 import { Card } from '@/components/ui/card';
 import { check, getRequestContext, withCtxDb } from '@/server/context';
@@ -13,13 +14,21 @@ export default async function CustomFieldsPage({ searchParams }: { searchParams:
   const noun = entity === 'asset' ? 'asset' : 'member';
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold">Custom fields</h1>
+      <AdminOverview
+        title="Custom fields"
+        what="Extra details your department records that SomaOS does not ask for by default, such as a radio number on members or a serial number on assets. Fields appear on the record pages and in the add-a-member wizard."
+        facts={[
+          { label: `${entity === 'asset' ? 'Asset' : 'Member'} fields in use`, value: String(defs.filter((f) => !f.archived).length) },
+          { label: 'Required', value: String(defs.filter((f) => !f.archived && f.required).length) },
+        ]}
+        next={[{ href: `#add-field`, label: `Add ${entity === 'asset' ? 'an asset' : 'a member'} field`, primary: true }]}
+      />
       <nav aria-label="Field type" className="flex gap-3 text-sm">
         <a className={entity === 'member' ? 'font-semibold underline' : 'underline'} href="/admin/custom-fields">Member fields</a>
         <a className={entity === 'asset' ? 'font-semibold underline' : 'underline'} href="/admin/custom-fields?entity=asset">Asset fields</a>
       </nav>
       <p className="text-muted">Add your own fields to {noun} records. Archiving hides a field but keeps its saved values.</p>
-      <Card title={`Add ${entity === 'asset' ? 'an asset' : 'a member'} field`}><AddCustomFieldForm entity={entity} /></Card>
+      <div id="add-field" className="scroll-mt-4"><Card title={`Add ${entity === 'asset' ? 'an asset' : 'a member'} field`}><AddCustomFieldForm entity={entity} /></Card></div>
       <Card title={entity === 'asset' ? 'Asset fields' : 'Member fields'}>
         <table className="w-full text-left text-sm">
           <thead><tr><th scope="col" className="py-2">Label</th><th scope="col">Key</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Sensitivity</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
