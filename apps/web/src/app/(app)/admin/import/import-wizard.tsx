@@ -138,6 +138,14 @@ function MappingStep(p: P) {
   const [name, setName] = useState('');
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const setOne = (h: string, f: string) => p.set('mapping', { ...mapping, [h]: f });
+  // Defaults are worked out before the file is uploaded, and a new upload brings new headings: suggest
+  // whenever the saved choices do not cover the current file's headings.
+  const setRef = useRef(p.set);
+  setRef.current = p.set;
+  const stale = !!target && headers.length > 0 && headers.some((h) => !(h in mapping));
+  useEffect(() => {
+    if (stale && target) setRef.current('mapping', (p.data.upload?.suggested as Mapping | undefined) ?? suggest(target, headers));
+  }, [stale, target, headers, p.data.upload?.suggested]);
   const apply = (id: string) => {
     const t = templates.find((x) => x.id === id);
     p.set('templateId', id);
