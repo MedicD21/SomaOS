@@ -111,7 +111,7 @@ function Policies(p: P) {
           <p data-testid={`policy-status-${pol.bankKey}`} className="text-sm">{pol.status}</p>
           <RuleWorkbench
             kind="accrual"
-            uid={`wiz-${pol.bankKey}`}
+            uid={pol.bankKey}
             label={pol.bankLabel}
             initial={pol.initial}
             draftVersion={pol.draftVersion}

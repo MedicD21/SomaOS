@@ -73,7 +73,7 @@ test('admin sets up leave banks, types, use limits and policies in the wizard, t
   // Step 3: accrual policies. The new bank has no policy yet, so Next explains what is missing.
   await page.getByRole('button', { name: 'Next' }).click();
   await expect(page.locator('#leave-setup-heading')).toHaveText('Accrual policies');
-  await page.getByRole('button', { name: 'Next' }).click();
+  await page.getByRole('button', { name: 'Review' }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'Save a policy for: Personal days' })).toBeVisible();
   const personal = page.getByRole('form', { name: 'Edit Personal days policy' });
   await personal.getByRole('button', { name: 'Save draft' }).click();
@@ -119,7 +119,7 @@ test('admin sets up leave banks, types, use limits and policies in the wizard, t
   await expectAccessible(page);
 
   // Finish: the review lists each section, and the overview shows the result.
-  await page.getByRole('button', { name: 'Next' }).click();
+  await page.getByRole('button', { name: 'Review' }).click();
   await expect(page.locator('#leave-setup-heading')).toHaveText('Finish');
   await page.getByRole('button', { name: 'Finish leave setup' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Leave setup is complete.' })).toBeVisible();
