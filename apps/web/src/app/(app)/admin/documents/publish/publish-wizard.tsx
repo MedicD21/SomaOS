@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   DOCUMENT_KIND_LABEL,
   nextDocNumber,
@@ -18,6 +18,7 @@ import {
   WizardText,
   type SavedProgress,
   type StepProps,
+  type WizardData,
   type WizardDefinition,
 } from '@/components/wizard';
 import { publishDocumentFromWizard, uploadDocumentFile } from '../actions';
@@ -127,8 +128,25 @@ function Meta(p: P) {
   );
 }
 
+/**
+ * Defaults are worked out when the wizard opens, before the earlier steps are answered. When the
+ * answers a step's defaults depend on have changed since, apply the defaults again (once per change).
+ */
+function useDependentDefaults(p: P, basis: string, defaults: () => Record<string, unknown>) {
+  const { set, values } = p;
+  useEffect(() => {
+    if (values.basedOn === basis) return;
+    for (const [k, v] of Object.entries(defaults())) set(k, v);
+    set('basedOn', basis);
+  });
+}
+
+const docOf = (c: PublishContext, d: WizardData) => (d.meta?.mode === 'existing' ? c.documents.find((x) => x.id === d.meta?.documentId) : undefined);
+
 function Version(p: P) {
   const existing = p.data.meta?.mode === 'existing';
+  const doc = docOf(p.context, p.data);
+  useDependentDefaults(p, `${p.data.meta?.mode}:${doc?.id ?? ''}`, () => ({ label: nextLabel(doc?.latestLabel ?? null), major: false }));
   return (
     <div className="space-y-4">
       <div className="grid gap-4 sm:grid-cols-2">
@@ -145,6 +163,9 @@ function Version(p: P) {
 function Audience(p: P) {
   const c = p.context;
   const assign = p.values.assign === true;
+  const doc = docOf(c, p.data);
+  const requiresAck = p.data.meta?.mode === 'existing' ? doc?.requiresAck ?? false : p.data.meta?.requiresAck === true;
+  useDependentDefaults(p, `${p.data.meta?.mode}:${doc?.id ?? ''}:${requiresAck}`, () => ({ assign: requiresAck }));
   return (
     <div className="space-y-4">
       <WizardCheckbox step={p} name="assign" label="Assign this as required reading" hint="Members are notified and reminded until they acknowledge it." />

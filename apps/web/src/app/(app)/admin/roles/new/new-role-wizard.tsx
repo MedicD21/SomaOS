@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import { useEffect } from 'react';
 import { z } from 'zod';
 import { keyFromLabel, roleBasicsStepSchema, rolePermissionsStepSchema } from '@soma/validators';
 import { Button } from '@/components/ui/button';
@@ -45,7 +46,16 @@ function Capabilities(p: P) {
 function FineTune(p: P) {
   const chosen = Array.isArray(p.values.permissions) ? (p.values.permissions as string[]) : [];
   const toggle = (k: string, on: boolean) => p.set('permissions', on ? [...chosen, k] : chosen.filter((x) => x !== k));
-  const reset = () => p.set('permissions', fromGroups(p.context, (p.data.capabilities?.groups as string[] | undefined) ?? []));
+  const groups = (p.data.capabilities?.groups as string[] | undefined) ?? [];
+  const basis = JSON.stringify([...groups].sort());
+  const reset = () => p.set('permissions', fromGroups(p.context, groups));
+  // Defaults are worked out when the wizard opens; when the capabilities picked since then differ, start from them.
+  const { set, values, context } = p;
+  useEffect(() => {
+    if (values.basedOn === basis) return;
+    set('permissions', fromGroups(context, JSON.parse(basis) as string[]));
+    set('basedOn', basis);
+  }, [basis, values.basedOn, set, context]);
   const error = p.errors.permissions;
   return (
     <div className="space-y-4">
