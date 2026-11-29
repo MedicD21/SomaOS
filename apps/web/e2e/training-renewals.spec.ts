@@ -35,7 +35,9 @@ test('training setup wizard, an approved renewal profile, automatic credit, memb
 
   await expect(page.getByRole('heading', { name: 'Courses and their CE credit' })).toBeVisible();
   const credit = page.getByRole('form', { name: 'Course CE credit' });
-  await credit.getByLabel('Course', { exact: true }).selectOption({ label: 'EMS continuing education' });
+  await credit.getByLabel('Course', { exact: true }).selectOption({ label: 'Policy review' });
+  await credit.getByRole('button', { name: 'Add a credit line' }).click();
+  await credit.getByLabel('Component').selectOption({ label: 'National' });
   await credit.getByLabel('Course number').fill('E2E-100');
   await credit.getByRole('button', { name: 'Save course credit' }).click();
   await expect(credit.getByRole('status')).toContainText('Saved 1 credit line');
@@ -64,10 +66,11 @@ test('training setup wizard, an approved renewal profile, automatic credit, memb
   await expect(page.getByRole('status').filter({ hasText: 'Training setup is complete.' })).toBeVisible();
 
   // 2. Riley holds a Paramedic credential and completes a class: the credit applies with no copy step.
+  // A non-EMS course on purpose: attendance is immutable, and EMS hours here would change training.spec.ts compliance totals.
   const [type] = await sql<{ id: string }[]>`select id from credential_types where tenant_id = ${tenantId} and key = 'paramedic'`;
   await sql`delete from member_credentials where member_id = ${riley!.id} and type_id = ${type!.id}`;
   await sql`insert into member_credentials (tenant_id, member_id, type_id, issued_on, expires_on) values (${tenantId}, ${riley!.id}, ${type!.id}, current_date - 60, current_date + 300)`;
-  const [course] = await sql<{ id: string }[]>`select id from training_courses where tenant_id = ${tenantId} and key = 'ems_ce'`;
+  const [course] = await sql<{ id: string }[]>`select id from training_courses where tenant_id = ${tenantId} and key = 'policy_review'`;
   const [s] = await sql<{ id: string }[]>`
     insert into training_sessions (tenant_id, course_id, title, starts_at, ends_at, duration_hours, status)
     values (${tenantId}, ${course!.id}, 'E2E CE night', now() - interval '3 days', now() - interval '3 days' + interval '3 hours', 3, 'completed') returning id`;

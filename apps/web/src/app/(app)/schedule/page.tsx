@@ -223,9 +223,10 @@ export default async function SchedulePage({ searchParams }: { searchParams: Pro
         </div>
         <nav aria-label="What to show" className="flex flex-wrap gap-2">
           {layersFor.map((l) => (
-            <Link key={l} href={href(key, toggled(l))} aria-pressed={show.has(l)}
+            <Link key={l} href={href(key, toggled(l))}
               className={`inline-flex min-h-11 items-center gap-2 rounded-md border px-3 text-sm ${show.has(l) ? 'border-fg font-semibold' : 'border-line text-muted'}`}>
               <span aria-hidden="true">{show.has(l) ? '☑' : '☐'}</span> {LAYER_LABEL[l]}
+              <span className="sr-only">{show.has(l) ? '(shown, select to hide)' : '(hidden, select to show)'}</span>
             </Link>
           ))}
         </nav>
