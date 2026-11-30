@@ -54,7 +54,7 @@ export default async function OpenShiftsPage() {
                 <p>{when(s.start, s.end, s.tz)}</p>
                 <p className="text-sm text-muted">{s.reason}</p>
 
-                {canClaim && !s.myClaimId && <div className="mt-3"><ClaimForm id={s.id} label={label} /></div>}
+                {canClaim && !s.myClaimId && <div className="mt-3"><ClaimForm id={s.id} label={label} pieces={s.pieces.map((p, i) => ({ value: `${p.start.toISOString()}|${p.end.toISOString()}`, label: i === 0 ? `${p.label} (${clockOf(p.start, s.tz)}–${clockOf(p.end, s.tz)})` : `${clockOf(p.start, s.tz)}–${clockOf(p.end, s.tz)} (${p.label})` }))} /></div>}
                 {s.myClaimId && (
                   <div className="mt-3 space-y-2">
                     <p className="text-sm font-medium">You claimed this. Waiting for an officer.</p>
@@ -69,7 +69,7 @@ export default async function OpenShiftsPage() {
                       <ul aria-label={`Claims for ${label}`} className="space-y-3">
                         {s.claims.map((c) => (
                           <li key={c.id} className="rounded-md border border-line p-3">
-                            <p className="font-medium">{c.memberName}</p>
+                            <p className="font-medium">{c.memberName}{c.piece && <span className="font-normal text-muted"> — part: {clockOf(c.piece.start, s.tz)}–{clockOf(c.piece.end, s.tz)}</span>}</p>
                             {c.note && <p className="text-sm text-muted">{c.note}</p>}
                             {(data.blocks[c.id]?.blocks.length ?? 0) > 0 && (
                               <div role="note" className="mt-2 rounded-md border border-line p-2 text-sm">
@@ -97,4 +97,8 @@ export default async function OpenShiftsPage() {
       )}
     </div>
   );
+}
+
+function clockOf(d: Date, tz: string): string {
+  return new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d);
 }

@@ -108,18 +108,23 @@ test('assets, rig checks and stock: scope, history, versions, ledger, low stock,
 
   await page.context().clearCookies();
   await loginAdmin(page);
-  await page.goto('/admin/checklists');
+  await sql`update setup_progress set discarded_at = now() where wizard_key in ('checklist-setup', 'inventory-setup') and completed_at is null and discarded_at is null`;
+  await page.goto('/admin/checklists/setup');
   await expectAccessible(page);
+  await page.getByText('Edit Daily Truck Check').click();
   const edit = page.getByRole('form', { name: 'Edit Daily Truck Check' });
-  const current = await edit.getByLabel('Items').inputValue();
-  await edit.getByLabel('Items').fill(`${current}\nWindshield and wipers | pass_fail`);
+  await edit.getByRole('button', { name: 'Add item', exact: true }).click();
+  await edit.getByLabel(/^Item \d+$/).last().fill('Windshield and wipers');
   await edit.getByRole('button', { name: 'Save as new version' }).click();
-  await expect(page.getByRole('heading', { name: 'Daily Truck Check (version 2)' })).toBeVisible();
+  // Saving makes a new version (a new id), so the edit form is replaced; check the list instead.
+  await expect(page.getByRole('list', { name: 'Checklists' })).toContainText(/Daily Truck Check \(v2, \d+ items\)/);
+  await page.goto('/admin/checklists');
+  await expect(page.getByRole('list', { name: 'Checklists' })).toContainText(/Daily Truck Check · version 2/);
   await page.goto('/checks');
   await expect(page.getByRole('list', { name: 'Recent checks' }).locator(':scope > li').first()).toContainText('(v1)');
 
   // 4. Stock: an admin sets up a station location, par and receives; the member uses stock; low stock appears and clears.
-  await page.goto('/admin/inventory');
+  await page.goto('/admin/inventory/setup');
   await expectAccessible(page);
   const loc = page.getByRole('form', { name: 'Add location' });
   await loc.getByLabel('Name').fill('Inv Station A supply');

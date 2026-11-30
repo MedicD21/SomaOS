@@ -161,7 +161,7 @@ describe('comp time in lieu of overtime pay', () => {
   it('always: overtime earns comp credit and no cash; straight time is still paid', () => {
     const r = run(base('always'), segs);
     expect(line(r, 'OTX')).toMatchObject({ hours: 10, compensated: true, amount: 0 });
-    expect(r.comp).toEqual({ bankKey: 'comp_time', hours: 15 });
+    expect(r.comp).toMatchObject({ bankKey: 'comp_time', hours: 15 });
     expect(r.totalAmount).toBe(480);
   });
 

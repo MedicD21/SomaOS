@@ -1,4 +1,8 @@
+import { CUSTODY_COUNT_FREQUENCY_LABEL } from '@soma/validators';
+import { TestModeNotice } from '@/app/(app)/custody/subnav';
+import { AdminOverview } from '@/components/admin-overview';
 import { Forbidden } from '@/components/forbidden';
+import { loadCustodyPolicy } from '@/server/module-policies';
 import { Card } from '@/components/ui/card';
 import { getRequestContext, hasAny, withCtxDb } from '@/server/context';
 import { loadCsItems, loadCsLocations, loadCsLots, loadMembersLite, loadUnits } from '@/server/custody/catalog';
@@ -15,13 +19,24 @@ export default async function CustodyAdminPage() {
     locations: await loadCsLocations(tx, true),
     units: await loadUnits(tx),
     members: await loadMembersLite(tx),
+    policy: await loadCustodyPolicy(tx),
   }));
   const activeItems = data.items.filter((i) => !i.archived).map((i) => ({ id: i.id, label: `${i.name} (${i.unit})` }));
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold">Custody</h1>
-      <p className="text-muted">Medications, lots and locations for controlled-substance custody. Nothing is deleted: archive a lot or location once it holds nothing.</p>
+      <TestModeNotice />
+      <AdminOverview
+        title="Custody"
+        what="Controlled-substance custody: where medications are kept, which medications and lots you track, and your department's count, witness and seal rules. Nothing is deleted: archive a lot or location once it holds nothing."
+        facts={[
+          { label: 'Locations', value: String(data.locations.filter((l) => !l.archived).length) },
+          { label: 'Medications', value: String(activeItems.length) },
+          { label: 'Counted', value: data.policy.saved ? CUSTODY_COUNT_FREQUENCY_LABEL[data.policy.policy.counts.frequency] : 'Rules not set up' },
+          { label: 'Drug boxes sealed', value: data.policy.saved ? (data.policy.policy.seals.drugBoxesSealed ? 'Yes' : 'No') : 'Rules not set up' },
+        ]}
+        next={[{ href: '/admin/custody/setup', label: data.policy.saved ? 'Change custody setup' : 'Set up controlled substances', primary: true }]}
+      />
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Add medication"><AddItemForm /></Card>
         {activeItems.length > 0 && <Card title="Add lot"><AddLotForm items={activeItems} /></Card>}

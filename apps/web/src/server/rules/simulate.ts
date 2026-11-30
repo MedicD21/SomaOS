@@ -1,6 +1,6 @@
 import 'server-only';
 import {
-  accrualPeriods, addDays, comparePatterns, localDateOf, projectAccrual, samplePay, workPeriodOf,
+  accrualPeriods, addDays, comparePatterns, localDateOf, periodsInAYear, projectAccrual, samplePay, workPeriodOf,
   type AccrualFacts, type AccrualPolicy, type PayResult, type PayRules, type ShiftPattern, type WorkType,
 } from '@soma/schedule-engine';
 import { accrualPolicySchema, payRulesSchema, shiftPatternSchema } from '@soma/validators';
@@ -25,7 +25,14 @@ function column(r: PayResult | null, problem: string | null): PaySimColumn | nul
     hours: r.totalHours,
     amount: r.totalAmount,
     compHours: r.comp.hours,
-    lines: r.lines.map((l) => ({ code: l.code, multiplier: l.multiplier, hours: l.hours, amount: l.amount })),
+    compPaidOut: round2((r.comp.payouts ?? []).reduce((s, p) => s + p.hours, 0)),
+    compExpired: r.comp.expired ?? 0,
+    compOverCap: r.comp.overCapHours ?? 0,
+    notes: r.explain.map((e) => e.message),
+    lines: r.lines.map((l) => ({
+      code: l.code, multiplier: l.multiplier, hours: l.hours, amount: l.amount, source: l.source, compensated: l.compensated,
+      why: l.explain.map((e) => e.message),
+    })),
     problem: null,
   };
 }
@@ -101,9 +108,9 @@ export type AccrualSimInput = {
   memberId: string | null;
   sample: { hireDate: string | null; employmentType: string; balance: number } | null;
   hoursWorkedPerPeriod: number;
+  /** Paid leave hours in every period (counted by paid-status tiers). */
+  hoursPaidLeavePerPeriod?: number;
 };
-
-const PERIODS = 12;
 
 export async function simulateAccrual(tx: Tx, input: AccrualSimInput): Promise<{ sim: AccrualSim; summary: string }> {
   const approvedRow = await approvedOn<unknown>(tx, 'leave.accrual', input.bankKey, input.today);
@@ -134,7 +141,11 @@ export async function simulateAccrual(tx: Tx, input: AccrualSimInput): Promise<{
   if (input.hoursWorkedPerPeriod > 0) notes.push(`Assumes ${input.hoursWorkedPerPeriod} h worked in every period (only matters for per-hours-worked tiers).`);
 
   const from = input.from ?? input.today;
-  const opts = { hoursWorkedPerPeriod: input.hoursWorkedPerPeriod };
+  const paid = input.hoursPaidLeavePerPeriod ?? 0;
+  if (paid > 0) notes.push(`Assumes ${paid} h of paid leave in every period (only matters for paid-status tiers).`);
+  const opts = { hoursWorkedPerPeriod: input.hoursWorkedPerPeriod, hoursPaidLeavePerPeriod: paid };
+  // One year of periods: 12 monthly, 26 or 27 two-week periods.
+  const PERIODS = periodsInAYear(input.draft.period, from);
   const col = (r: { hours: number; balanceAfter: number; expired: number; capped: boolean }): AccrualColumn => ({ hours: r.hours, balanceAfter: r.balanceAfter, expired: r.expired, capped: r.capped });
   const dRows = projectAccrual(input.draft, facts, from, PERIODS, opts);
   const aRows = approved ? projectAccrual(approved, facts, from, PERIODS, opts) : [];
@@ -147,15 +158,15 @@ export async function simulateAccrual(tx: Tx, input: AccrualSimInput): Promise<{
     return { period: s, approved: a ? col(a) : null, draft: d ? col(d) : null, explain: d?.explain ?? a?.explain ?? [] };
   });
   return {
-    sim: { kind: 'accrual', heading: `${who}: next ${PERIODS} periods from ${from}`, rows, notes },
+    sim: { kind: 'accrual', heading: `${who}: a year from ${from} (${PERIODS} periods)`, rows, notes },
     summary: `accrual projection from ${from} for bank ${input.bankKey}`,
   };
 }
 
-export type PatternSimInput = { draft: ShiftPattern; today: string; tz: string; shiftKey: string; from: string | null; weeks: number };
+export type PatternSimInput = { draft: ShiftPattern; today: string; tz: string; shiftKey: string; from: string | null; weeks: number; patternKey?: string };
 
 export async function simulatePattern(tx: Tx, input: PatternSimInput): Promise<{ sim: PatternSim; summary: string }> {
-  const approvedRow = await approvedOn<unknown>(tx, 'schedule.pattern', 'default', input.today);
+  const approvedRow = await approvedOn<unknown>(tx, 'schedule.pattern', input.patternKey ?? 'default', input.today);
   const parsed = approvedRow ? shiftPatternSchema.safeParse(approvedRow.payload) : null;
   const approved = parsed?.success ? (parsed.data as ShiftPattern) : null;
   const from = input.from ?? input.today;

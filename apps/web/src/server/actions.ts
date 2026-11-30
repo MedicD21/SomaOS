@@ -19,6 +19,10 @@ const LEAVE_MESSAGES =
 const INVENTORY_MESSAGES =
   /^(Enter a (name|quantity|change)|Unknown (or archived asset type|location|asset|item|parent|station|checklist|asset type|checklist item|asset field)|Missing required asset field|This asset|The asset is already|Choose a (status|location|new location)|Explain (why|the adjustment)|Add a note|Retire the asset|Answer (every|pass)|Enter (a number|text)|This checklist|Checklist items|Invalid checklist key|Not enough stock|Choose two different|That (item|location) is archived|Par must|Asset added|not allowed: (you cannot|inventory))/i;
 
+/** Cabinets, kits, counts, supply requests, check schedules and maintenance (inventory depth). */
+const INVENTORY_DEPTH_MESSAGES =
+  /^(Enter a name for the (cabinet|kit type|maintenance type)|Every item needs a PAR|An item is listed twice|Contents must be|A cabinet is listed twice|Unknown (cabinet type|kit type|kit|or archived kit type|or retired unit|member|supply request|schedule|maintenance type|or archived asset type)|Assign the kit to|Enter the (kit's ID|seal number|new seal number)|The kit is already there|This kit (is archived|type is verified only)|The seal number does not match|Count every item|Enter how many are on hand|Use YYYY-MM-DD|Keep the (lot number|comment)|That item is not part of|Nothing to count|This unit does not carry|This supply request is already|Choose (filled or cancelled|how often|the day of the week|the month and day|how the schedule repeats|the date it was done|one of the options)|Add (at least one item|a comment for)|Enter every how many days|That date does not exist|Invalid key|not allowed: (department-wide inventory|you cannot (add kits|move this kit|archive this kit|inspect this kit|verify this kit|request supplies|close this supply)))/i;
+
 const TIME_MESSAGES =
   /^(That pay period|That time entry|not allowed: you cannot|not allowed: pay\.manage|hours must be|unknown work type|choose the date|explain the time|explain why|unknown member|unknown time entry|unknown pay period|unknown leave bank|invalid pay period|that is not one of|that shift was not found|choose a shift|only upcoming|one of those shifts|that member has separated|only the member asked|this trade|that trade|only the members in|not in your scope|an override reason|overriding needs|that seat is not available|open shifts can only|the end must be after|only upcoming times|an open shift can be|explain the open shift|explain the cancellation|that open shift is|that seat is already filled|that seat and time is already|you are already scheduled|you already have a claim|only the member who claimed|this claim is|unknown open shift|unknown claim)/i;
 
@@ -38,10 +42,15 @@ const CUSTODY_MESSAGES =
 const TRAINING_MESSAGES =
   /^(not allowed: (training\.|scheduling\.roster\.edit required to use|credentials\.manage required to award)|unknown (training|enrollment|audience|attendance)|explain why|choose when the requirement|That training |That requirement overlaps|Only a (draft|scheduled) session|That session|You are (already|not) signed|The session has not|The correction window|Only enrolled|Enter the hours attended|Add a note explaining|Hours cannot be more|The end must|The roster time|.+ did not complete the required hours|the expiry cannot|the audience must)/i;
 
+/** Trade rules and trade no-shows: the functions word their own errors for people. */
+const TRADE_RULE_MESSAGES = /^(Trade rules?: |No-show: |Choose shifts worked by two different members)/;
+
 export function friendlyDbError(e: unknown): string {
   if (e instanceof ActionError) return e.message;
   const msg = e instanceof Error ? e.message : String(e);
+  if (TRADE_RULE_MESSAGES.test(msg)) return msg;
   if (/org unit cycle/.test(msg)) return 'A unit cannot be moved under itself or one of its own sub-units.';
+  if (/cannot grant permissions you do not hold/.test(msg)) return 'You can only grant roles whose permissions you hold department-wide yourself.';
   if (/cannot remove last admin/.test(msg)) return 'cannot remove last admin: the department must keep at least one department-wide admin.';
   if (/duplicate key/.test(msg)) return 'That key or name is already in use.';
   if (/member_assignments_no_overlap/.test(msg)) return 'That member already has a primary assignment for those dates.';
@@ -53,7 +62,7 @@ export function friendlyDbError(e: unknown): string {
   if (/member_pay_rates_member_no_overlap/.test(msg)) return 'That rate overlaps another rate for the same member. Choose a later start date.';
   if (/leave_requests_member_no_overlap/.test(msg)) return 'You already have leave requested for some of those dates.';
   // The leave functions raise plain-English messages meant for people; pass them through.
-  if (TIME_MESSAGES.test(msg) || MANDATE_MESSAGES.test(msg) || INVENTORY_MESSAGES.test(msg) || CUSTODY_MESSAGES.test(msg) || TRAINING_MESSAGES.test(msg) || /^Unknown leave bank/.test(msg)) return msg.charAt(0).toUpperCase() + msg.slice(1);
+  if (TIME_MESSAGES.test(msg) || MANDATE_MESSAGES.test(msg) || INVENTORY_MESSAGES.test(msg) || INVENTORY_DEPTH_MESSAGES.test(msg) || CUSTODY_MESSAGES.test(msg) || TRAINING_MESSAGES.test(msg) || /^Unknown leave bank/.test(msg)) return msg.charAt(0).toUpperCase() + msg.slice(1);
   if (LEAVE_MESSAGES.test(msg)) return msg.charAt(0).toUpperCase() + msg.slice(1);
   if (DOC_MESSAGES.test(msg)) return msg.charAt(0).toUpperCase() + msg.slice(1);
   if (/config_versions_no_overlap/.test(msg)) return 'That effective date overlaps another approved version.';

@@ -1,12 +1,15 @@
 'use client';
+import { useState } from 'react';
+import type { ChecklistItem } from '@soma/validators';
 import { ActionForm } from '@/components/action-form';
 import { Field, Input, Select } from '@/components/ui/field';
 import { completeChecklist, saveChecklist } from './actions';
+import { ChecklistBuilder } from './builder';
 
 type Opt = { id: string; label: string };
-type Item = { key: string; label: string; kind: 'pass_fail' | 'number' | 'text'; required: boolean };
+type Item = ChecklistItem;
 
-export function CompleteForm({ templateId, label, items, assets, units }: { templateId: string; label: string; items: Item[]; assets: Opt[] | null; units: Opt[] }) {
+export function CompleteForm({ templateId, label, items, assets, units, defaultAssetId }: { templateId: string; label: string; items: Item[]; assets: Opt[] | null; units: Opt[]; defaultAssetId?: string }) {
   return (
     <ActionForm action={completeChecklist.bind(null, templateId)} label={`Complete ${label}`} submitLabel="Submit check" resetOnSuccess>
       {(e) => (
@@ -14,7 +17,7 @@ export function CompleteForm({ templateId, label, items, assets, units }: { temp
           <div className="grid gap-3 sm:grid-cols-2">
             {assets ? (
               <Field id="ck-asset" label="Unit being checked" error={e.assetId}>
-                <Select id="ck-asset" name="assetId" required>{assets.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}</Select>
+                <Select id="ck-asset" name="assetId" required defaultValue={assets.some((a) => a.id === defaultAssetId) ? defaultAssetId : undefined}>{assets.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}</Select>
               </Field>
             ) : (
               <Field id="ck-unit" label="Your station" hint="Choose the station this check is for." error={e.orgUnitId}>
@@ -29,7 +32,9 @@ export function CompleteForm({ templateId, label, items, assets, units }: { temp
               const text = i.required ? i.label : `${i.label} (optional)`;
               return (
                 <Field key={i.key} id={id} label={text} error={e[`answer.${i.key}`]}>
-                  {i.kind === 'pass_fail' ? (
+                  {i.kind === 'choice' ? (
+                    <ChoiceAnswer item={i} error={e[`comment.${i.key}`]} />
+                  ) : i.kind === 'pass_fail' ? (
                     <Select id={id} name={`answer.${i.key}`} defaultValue=""><option value="">Choose…</option><option value="pass">Pass</option><option value="fail">Fail</option></Select>
                   ) : i.kind === 'number' ? (
                     <Input id={id} name={`answer.${i.key}`} type="number" step="any" inputMode="decimal" />
@@ -47,7 +52,28 @@ export function CompleteForm({ templateId, label, items, assets, units }: { temp
   );
 }
 
-export function SaveChecklistForm({ initial, types }: { initial?: { key: string; label: string; assetTypeId: string | null; logFailure: boolean; itemsText: string }; types: Opt[] }) {
+/** A multiple-choice answer: a select of the options plus a comment box (required when the option asks for one). */
+function ChoiceAnswer({ item, error }: { item: Item; error?: string }) {
+  const id = `ans-${item.key}`;
+  const [choice, setChoice] = useState('');
+  const option = item.options?.find((o) => o.key === choice);
+  return (
+    <div className="space-y-2">
+      <Select id={id} name={`answer.${item.key}`} defaultValue="" onChange={(e) => setChoice(e.target.value)}>
+        <option value="">Choose…</option>
+        {(item.options ?? []).map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+      </Select>
+      {option && option.result !== 'pass' && <p className={`text-sm font-medium ${option.result === 'fail' ? 'text-danger' : ''}`}>{option.result === 'fail' ? 'Counts as a failed item' : 'Counts as a warning'}</p>}
+      {(option?.requires_comment || option?.result === 'fail' || option?.result === 'warn') && (
+        <Field id={`${id}-comment`} label={option?.requires_comment ? `Comment for ${item.label}` : `Comment for ${item.label} (optional)`} error={error}>
+          <Input id={`${id}-comment`} name={`comment.${item.key}`} maxLength={500} required={option?.requires_comment} />
+        </Field>
+      )}
+    </div>
+  );
+}
+
+export function SaveChecklistForm({ initial, types }: { initial?: { key: string; label: string; assetTypeId: string | null; logFailure: boolean; items: ChecklistItem[] }; types: Opt[] }) {
   const p = initial?.key ?? 'new';
   return (
     <ActionForm action={saveChecklist} label={initial ? `Edit ${initial.label}` : 'Add checklist'} submitLabel={initial ? 'Save as new version' : 'Add checklist'} resetOnSuccess={!initial}>
@@ -60,9 +86,7 @@ export function SaveChecklistForm({ initial, types }: { initial?: { key: string;
             </Field>
           </div>
           {initial && <input type="hidden" name="key" value={initial.key} />}
-          <Field id={`cl-items-${p}`} label="Items" hint="One per line: Label | pass_fail, number or text | optional (leave off for required)." error={e.items}>
-            <textarea id={`cl-items-${p}`} name="items" rows={8} defaultValue={initial?.itemsText} required className="block w-full rounded-md border border-line bg-surface px-3 py-2 font-mono text-sm" />
-          </Field>
+          <ChecklistBuilder key={JSON.stringify(initial?.items ?? [])} initial={initial?.items ?? []} error={e.items} />
           <label className="flex items-center gap-2"><input type="checkbox" name="logFailure" defaultChecked={initial?.logFailure ?? true} /> Log failed checks on the asset’s history</label>
         </div>
       )}

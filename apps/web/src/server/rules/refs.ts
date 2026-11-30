@@ -18,7 +18,30 @@ export async function payRulesRefs(tx: Tx, r: PayRules): Promise<RefIssue[]> {
   };
   need('workPeriod.code', r.workPeriod.code);
   for (const t of WORK_TYPES) need(`assignments.${t}.code`, r.assignments[t].code);
-  if (r.compTime.mode !== 'never' && r.compTime.bankKey) {
+  if (r.compTime.payoutCode) need('compTime.payoutCode', r.compTime.payoutCode);
+  const leaveKeys = new Set((await tx<{ key: string }[]>`select key from leave_types where archived_at is null`).map((x) => x.key));
+  for (const [key, rule] of Object.entries(r.leaveOvertime ?? {})) {
+    if (!leaveKeys.has(key)) issues.push({ path: `leaveOvertime.${key}`, message: `There is no active leave type "${key}".` });
+    if (rule.overtimePortionCode) need(`leaveOvertime.${key}.overtimePortionCode`, rule.overtimePortionCode);
+  }
+  (r.adders ?? []).forEach((a, i) => need(`adders.${i}.code`, a.code));
+  if (r.adders?.some((a) => a.ranks?.length)) {
+    const ranks = new Set((await tx<{ key: string }[]>`select key from ranks`).map((x) => x.key));
+    r.adders.forEach((a, i) => a.ranks?.forEach((k) => { if (!ranks.has(k)) issues.push({ path: `adders.${i}.ranks`, message: `There is no rank "${k}".` }); }));
+  }
+  if (r.adders?.some((a) => a.roles?.length)) {
+    const roles = new Set((await tx<{ key: string }[]>`select key from roles`).map((x) => x.key));
+    r.adders.forEach((a, i) => a.roles?.forEach((k) => { if (!roles.has(k)) issues.push({ path: `adders.${i}.roles`, message: `There is no role "${k}".` }); }));
+  }
+  if (r.supplements?.length) {
+    const creds = new Set((await tx<{ key: string }[]>`select key from credential_types where status = 'active'`).map((x) => x.key));
+    r.supplements.forEach((s, i) => {
+      need(`supplements.${i}.code`, s.code);
+      if (!creds.has(s.credentialType)) issues.push({ path: `supplements.${i}.credentialType`, message: `There is no active credential type "${s.credentialType}".` });
+    });
+  }
+  if (r.holidays) need('holidays.payCode', r.holidays.payCode);
+  if ((r.compTime.mode !== 'never' || r.holidays) && r.compTime.bankKey) {
     const banks = await tx<{ key: string; archived: boolean }[]>`select key, archived_at is not null as archived from leave_banks where key = ${r.compTime.bankKey}`;
     if (banks.length === 0) issues.push({ path: 'compTime.bankKey', message: `There is no leave bank "${r.compTime.bankKey}". Add it under Leave banks first.` });
     else if (banks[0]!.archived) issues.push({ path: 'compTime.bankKey', message: `The leave bank "${r.compTime.bankKey}" is archived.` });

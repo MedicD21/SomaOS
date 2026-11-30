@@ -17,6 +17,8 @@ import {
 import type { Tx } from '@/server/db';
 import { ActionError } from '@/server/errors';
 import { loadPatterns, loadSeats } from './load';
+import { PATTERN_KEY } from './patterns';
+import { loadScheduleSettings } from './structure';
 
 export const STAFFING_KIND = 'staffing.rules';
 export const STAFFING_KEY = 'default';
@@ -61,13 +63,16 @@ export async function loadCredentialKeys(tx: Tx, memberIds: string[]): Promise<M
 }
 
 /**
- * The operational day checked for `date`: 24 hours from the shift pattern's start time (local),
- * or from midnight when no pattern is approved.
+ * The operational day checked for `date`: 24 hours from the department's day start (schedule settings,
+ * the "Split Time of Day"), else the default shift pattern's start time (local), else midnight.
  */
 export async function staffingWindow(tx: Tx, date: IsoDate): Promise<StaffingWindow> {
   const tz = await tenantTz(tx);
+  const settings = await loadScheduleSettings(tx);
   const dayEnd = startOfLocalDay(addDays(date, 1), tz).getTime();
-  const shiftStart = (await loadPatterns(tx)).filter((p) => p.effectiveFrom.getTime() < dayEnd).at(-1)?.payload.shiftStart ?? '00:00';
+  const shiftStart = settings.dayStart
+    ?? (await loadPatterns(tx)).filter((p) => p.key === PATTERN_KEY && p.effectiveFrom.getTime() < dayEnd).at(-1)?.payload.shiftStart
+    ?? '00:00';
   return { start: localToInstant(date, shiftStart, tz), end: localPlusHoursToInstant(date, shiftStart, 24, tz), tz };
 }
 

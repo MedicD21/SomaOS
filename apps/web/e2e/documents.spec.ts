@@ -64,18 +64,20 @@ test('upload, publish, assign, acknowledge, major revision, restricted folder', 
   await page.goto('/sogs');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('SOGs and required reading');
   const todo = page.getByRole('list', { name: 'Required reading to do' });
-  await expect(todo.getByRole('listitem')).toContainText('Vehicle Fires');
-  await expect(todo.getByRole('link', { name: 'Open the document' })).toHaveAttribute('href', /^\/files\//);
+  // Other specs may leave their own required reading for everyone; look only at this document.
+  const mine = todo.getByRole('listitem').filter({ hasText: 'Vehicle Fires' });
+  await expect(mine).toBeVisible();
+  await expect(mine.getByRole('link', { name: 'Open the document' })).toHaveAttribute('href', /^\/files\//);
   await expectAccessible(page);
   await todo.getByRole('form', { name: 'Acknowledge Vehicle Fires' }).getByRole('button', { name: 'Acknowledge' }).click();
-  await expect(page.getByText('You are all caught up.')).toBeVisible(SLOW);
+  await expect(mine).toHaveCount(0, SLOW);
   await expect(page.getByRole('list', { name: 'Acknowledged reading' })).toContainText('Vehicle Fires, version 1.0');
 
   // 5. The chief sees who has read it.
   await page.context().clearCookies();
   await loginAdmin(page);
   await page.goto('/sogs');
-  const status = page.getByRole('list', { name: 'Reading status' });
+  const status = page.getByRole('list', { name: 'Reading status' }).getByRole('listitem').filter({ hasText: 'Vehicle Fires' });
   await expect(status).toContainText(/1 of \d+ acknowledged/);
   await status.getByText(/Not yet acknowledged/).click();
   await expect(status).not.toContainText('Medic, Riley');

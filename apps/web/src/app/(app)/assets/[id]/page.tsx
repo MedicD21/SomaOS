@@ -7,6 +7,9 @@ import { getRequestContext, hasAny, withCtxDb } from '@/server/context';
 import { loadFieldDefs } from '@/server/custom-fields';
 import { loadAsset, loadUnits, STATUS_LABEL } from '@/server/inventory/assets';
 import { loadCompletions } from '@/server/inventory/checklists';
+import { localDateOf } from '@soma/schedule-engine';
+import { loadMaintenanceDue, loadMaintenanceTypes } from '@/server/inventory/depth';
+import { RecordMaintenanceForm } from '../../inventory/depth-forms';
 import { ArchiveAssetForm, MoveForm, NoteForm, StatusForm } from '../forms';
 
 const KIND: Record<string, string> = { check: 'Check', maintenance: 'Maintenance', status_change: 'Status', assignment: 'Moved', note: 'Note' };
@@ -27,10 +30,11 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
   const data = await withCtxDb(ctx, async (tx) => {
     const found = await loadAsset(tx, id);
     if (!found) return null;
-    return { ...found, units: await loadUnits(tx), defs: await loadFieldDefs(tx, 'asset', true), checks: await loadCompletions(tx, { assetId: id, limit: 10 }) };
+    return { ...found, units: await loadUnits(tx), defs: await loadFieldDefs(tx, 'asset', true), checks: await loadCompletions(tx, { assetId: id, limit: 10 }),
+      maintenanceTypes: await loadMaintenanceTypes(tx), maintenance: await loadMaintenanceDue(tx, { assetId: id, includeOk: true }) };
   });
   if (!data) notFound();
-  const { asset, events, units, defs, checks } = data;
+  const { asset, events, units, defs, checks, maintenance, maintenanceTypes } = data;
   const canEvent = hasAny(ctx, 'inventory.asset.event') && !asset.archived;
   const canManage = hasAny(ctx, 'inventory.asset.manage');
 
@@ -55,6 +59,24 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
           <Card title="Change status"><StatusForm assetId={asset.id} current={asset.status} /></Card>
           <Card title="Move to another station"><MoveForm assetId={asset.id} units={units} /></Card>
         </div>
+      )}
+      {maintenance.length > 0 && (
+        <section aria-labelledby="pm">
+          <h2 id="pm" className="mb-3 text-lg font-semibold">Scheduled maintenance</h2>
+          <ul aria-label="Scheduled maintenance" className="space-y-2">
+            {maintenance.map((m) => (
+              <li key={m.typeLabel} className="rounded-lg border border-line bg-surface p-3 text-sm">
+                <span className="font-medium">{m.typeLabel}</span> · due {m.dueOn}{m.lastDone ? ` · last done ${m.lastDone}` : ''}
+                {m.state !== 'ok' && <span className={`ml-2 font-semibold ${m.state === 'overdue' ? 'text-danger' : ''}`}>{m.state === 'overdue' ? 'Overdue' : 'Due soon'}</span>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {canEvent && asset.status !== 'retired' && maintenanceTypes.length > 0 && (
+        <Card title="Record maintenance">
+          <RecordMaintenanceForm assetId={asset.id} maintenanceTypes={maintenanceTypes.map((t) => ({ id: t.id, label: t.label }))} today={localDateOf(new Date(), ctx.tenant.timezone)} />
+        </Card>
       )}
       {canEvent && <Card title="Add a note"><NoteForm assetId={asset.id} /></Card>}
       {canManage && asset.status === 'retired' && !asset.archived && <Card title="Archive this asset"><ArchiveAssetForm assetId={asset.id} /></Card>}

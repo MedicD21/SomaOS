@@ -1,3 +1,4 @@
+import { AdminOverview } from '@/components/admin-overview';
 import { Forbidden } from '@/components/forbidden';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -36,9 +37,14 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
     order by a.occurred_at desc limit 200`);
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold">Audit log</h1>
+      <AdminOverview
+        title="Audit log"
+        what="Every change made in SomaOS, with who made it, when, which fields changed and the reason given. Nothing here can be edited or deleted."
+        facts={[{ label: 'Shown', value: `latest ${rows.length} changes${table ? ` to ${table}` : ''}` }]}
+        next={[{ href: '#audit-filter', label: 'Filter by record type or date', primary: true }]}
+      />
       <Card>
-        <form method="get" className="grid items-end gap-3 sm:grid-cols-4" aria-label="Filter audit log">
+        <form id="audit-filter" method="get" className="grid items-end gap-3 sm:grid-cols-4" aria-label="Filter audit log">
           <Field id="a-table" label="Record type"><Select id="a-table" name="table" defaultValue={table ?? ''}><option value="">All</option>{TABLES.map((t) => <option key={t} value={t}>{t}</option>)}</Select></Field>
           <Field id="a-from" label="From"><Input id="a-from" name="from" type="date" defaultValue={from ?? ''} /></Field>
           <Field id="a-to" label="To"><Input id="a-to" name="to" type="date" defaultValue={to ?? ''} /></Field>

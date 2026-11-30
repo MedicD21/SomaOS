@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { AdminOverview } from '@/components/admin-overview';
 import { Forbidden } from '@/components/forbidden';
 import { check, getRequestContext, withCtxDb } from '@/server/context';
 import { loadAllDefinitions, type FormDef } from '@/server/forms/load';
@@ -17,11 +18,18 @@ export default async function FormDefinitionsPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold">Form builder</h1>
-      <p className="text-muted">
-        Forms are never edited in place. Saving creates a new draft version; publishing it retires the old one. Submissions keep the questions they answered.
-      </p>
-      <p><Link className="underline" href="/admin/form-definitions/new">Create a new form</Link></p>
+      <AdminOverview
+        title="Form builder"
+        what="Forms your members fill in and sign, such as injury reports. Forms are never edited in place: saving creates a new draft version and publishing it retires the old one, so submissions keep the questions they answered."
+        facts={[
+          { label: 'Forms', value: String(byKey.size) },
+          { label: 'Published', value: String([...byKey.values()].filter((v) => v.some((x) => x.status === 'published')).length) },
+        ]}
+        next={[
+          { href: '/admin/form-definitions/new-form', label: 'Build a new form step by step', primary: true },
+          { href: '/admin/form-definitions/new', label: 'Advanced builder' },
+        ]}
+      />
       <ul aria-label="Forms" className="space-y-3">
         {[...byKey.entries()].map(([key, versions]) => {
           const latest = versions[0]!;

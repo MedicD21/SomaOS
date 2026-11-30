@@ -4,7 +4,10 @@ import { ActionError } from '@/server/errors';
 import type { Tx } from '@/server/db';
 import { supersedeGenerated } from './generate';
 
-/** Generation assumes one pattern key per department. */
+/**
+ * A department may have several patterns, one per key (e.g. 'default' for medic units, 'command' for
+ * command units at 07:30); schedule groups name the key their units follow. 'default' is the first one.
+ */
 export const PATTERN_KIND = 'schedule.pattern';
 export const PATTERN_KEY = 'default';
 
@@ -19,7 +22,7 @@ export type PatternVersion = {
 };
 
 /** All versions of the department pattern, newest first. */
-export async function listPatternVersions(tx: Tx): Promise<PatternVersion[]> {
+export async function listPatternVersions(tx: Tx, key: string = PATTERN_KEY): Promise<PatternVersion[]> {
   const rows = await tx<{ id: string; version: number; status: PatternVersion['status']; from_date: string | null; to_date: string | null; payload: ShiftPattern }[]>`
     select c.id, c.version, c.status,
            case when c.status = 'draft' or lower_inf(c.effective) then null
@@ -28,16 +31,16 @@ export async function listPatternVersions(tx: Tx): Promise<PatternVersion[]> {
                 else ((upper(c.effective) at time zone t.timezone)::date - 1)::text end as to_date,
            c.payload
     from config_versions c join tenants t on t.id = c.tenant_id
-    where c.tenant_id = app.tenant_id() and c.kind = ${PATTERN_KIND} and c.key = ${PATTERN_KEY}
+    where c.tenant_id = app.tenant_id() and c.kind = ${PATTERN_KIND} and c.key = ${key}
     order by c.version desc`;
   return rows.map((r) => ({ id: r.id, version: r.version, status: r.status, fromDate: r.from_date, toDate: r.to_date, payload: r.payload }));
 }
 
 /** Updates the open draft, or creates draft version N+1. Returns the draft's version number. */
-export async function savePatternDraft(tx: Tx, payload: ShiftPattern): Promise<number> {
+export async function savePatternDraft(tx: Tx, payload: ShiftPattern, key: string = PATTERN_KEY): Promise<number> {
   const [draft] = await tx<{ id: string; version: number }[]>`
     select id, version from config_versions
-    where tenant_id = app.tenant_id() and kind = ${PATTERN_KIND} and key = ${PATTERN_KEY} and status = 'draft'
+    where tenant_id = app.tenant_id() and kind = ${PATTERN_KIND} and key = ${key} and status = 'draft'
     order by version desc limit 1 for update`;
   if (draft) {
     await tx`update config_versions set payload = ${tx.json(payload as never)} where id = ${draft.id}`;
@@ -45,10 +48,10 @@ export async function savePatternDraft(tx: Tx, payload: ShiftPattern): Promise<n
   }
   const [next] = await tx<{ v: number }[]>`
     select coalesce(max(version), 0) + 1 as v from config_versions
-    where tenant_id = app.tenant_id() and kind = ${PATTERN_KIND} and key = ${PATTERN_KEY}`;
+    where tenant_id = app.tenant_id() and kind = ${PATTERN_KIND} and key = ${key}`;
   // A draft's range is irrelevant (only approved rows are exclusive); approval sets it.
   await tx`insert into config_versions (tenant_id, kind, key, version, status, effective, payload)
-           values (app.tenant_id(), ${PATTERN_KIND}, ${PATTERN_KEY}, ${next!.v}, 'draft', tstzrange(null, null), ${tx.json(payload as never)})`;
+           values (app.tenant_id(), ${PATTERN_KIND}, ${key}, ${next!.v}, 'draft', tstzrange(null, null), ${tx.json(payload as never)})`;
   return next!.v;
 }
 
@@ -64,10 +67,11 @@ export async function approvePatternDraft(
   effectiveDate: IsoDate,
   today: IsoDate,
   note = '',
+  key: string = PATTERN_KEY,
 ): Promise<{ superseded: number }> {
   const [draft] = await tx<{ id: string }[]>`
     select id from config_versions
-    where tenant_id = app.tenant_id() and kind = ${PATTERN_KIND} and key = ${PATTERN_KEY}
+    where tenant_id = app.tenant_id() and kind = ${PATTERN_KIND} and key = ${key}
       and status = 'draft' and version = ${version}
     for update`;
   if (!draft) throw new ActionError(`Draft v${version} no longer exists. Reload the page.`);
@@ -76,7 +80,7 @@ export async function approvePatternDraft(
   const [current] = await tx<{ id: string; version: number; from_date: string | null }[]>`
     select c.id, c.version, case when lower_inf(c.effective) then null else (lower(c.effective) at time zone ${tz})::date::text end as from_date
     from config_versions c
-    where c.tenant_id = app.tenant_id() and c.kind = ${PATTERN_KIND} and c.key = ${PATTERN_KEY} and c.status = 'approved'
+    where c.tenant_id = app.tenant_id() and c.kind = ${PATTERN_KIND} and c.key = ${key} and c.status = 'approved'
     order by lower(c.effective) desc nulls last limit 1
     for update`;
   if (current?.from_date && effectiveDate <= current.from_date) {
@@ -84,7 +88,7 @@ export async function approvePatternDraft(
   }
   if (effectiveDate < today) throw new ActionError('The effective date cannot be in the past.');
 
-  await tx`select set_config('app.reason', ${`Pattern v${version} approved effective ${effectiveDate}.${note}`}, true)`;
+  await tx`select set_config('app.reason', ${`Pattern ${key} v${version} approved effective ${effectiveDate}.${note}`}, true)`;
   if (current) {
     await tx`update config_versions set effective = tstzrange(lower(effective), ${effectiveDate}::timestamp at time zone ${tz})
              where id = ${current.id} and (upper_inf(effective) or upper(effective) > ${effectiveDate}::timestamp at time zone ${tz})`;

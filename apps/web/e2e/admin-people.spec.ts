@@ -24,17 +24,29 @@ test('members, custom fields, roles, scoped grants, access check and audit', asy
   await cf.getByRole('button', { name: 'Add field' }).click();
   await expect(page.getByRole('cell', { name: 'Badge Number', exact: true })).toBeVisible();
 
-  // Member — custom field is required
+  // Member, through the add-member wizard — the custom field is required
+  await sql`update setup_progress set discarded_at = now() where wizard_key = 'add-member' and completed_at is null and discarded_at is null`;
   await page.goto('/admin/members');
   await expectAccessible(page);
-  const add = page.getByRole('form', { name: 'Add member' });
-  await add.getByLabel('First name').fill('Jordan');
-  await add.getByLabel('Last name').fill('Lee');
-  await add.getByLabel('Employment type').selectOption({ label: 'Career full-time' });
-  await add.getByRole('button', { name: 'Add member' }).click();
-  await expect(add.getByText('Required')).toBeVisible();
-  await add.getByLabel('Badge Number').fill('B-77');
-  await add.getByRole('button', { name: 'Add member' }).click();
+  await page.getByRole('link', { name: 'Add a member' }).click();
+  await expect(page).toHaveURL(/\/admin\/members\/new$/);
+  await page.getByLabel('First name').fill('Jordan');
+  await page.getByLabel('Last name').fill('Lee');
+  await page.getByLabel('Employment type').selectOption({ label: 'Career full-time' });
+  await page.getByRole('button', { name: 'Next' }).click(); // -> rank and assignment
+  await expect(page.getByRole('heading', { name: 'Rank and assignment' })).toBeVisible();
+  await page.getByRole('button', { name: 'Next' }).click(); // -> roles (the basic member role is preselected)
+  await page.getByRole('button', { name: 'Next' }).click(); // -> credentials
+  await page.getByRole('button', { name: 'Next' }).click(); // -> department fields
+  await expect(page.getByRole('heading', { name: 'Department fields' })).toBeVisible();
+  await page.getByRole('button', { name: 'Next' }).click();
+  await expect(page.getByText('Required')).toBeVisible();
+  await page.getByLabel('Badge Number').fill('B-77');
+  await page.getByRole('button', { name: 'Next' }).click(); // -> invitation
+  await page.getByRole('button', { name: 'Review' }).click();
+  await page.getByRole('button', { name: 'Add member' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Added Jordan Lee' })).toBeVisible();
+  await page.goto('/admin/members');
   await expect(page.getByRole('link', { name: 'Lee, Jordan' })).toBeVisible();
 
   // Assignment
@@ -51,6 +63,7 @@ test('members, custom fields, roles, scoped grants, access check and audit', asy
   // Role
   await page.goto('/admin/roles');
   await expectAccessible(page);
+  await page.getByText('Advanced: add a role by picking permissions').click();
   const role = page.getByRole('form', { name: 'Add role' });
   await role.getByLabel('Label').fill('Shift Scheduler');
   await role.getByLabel('View members').check();

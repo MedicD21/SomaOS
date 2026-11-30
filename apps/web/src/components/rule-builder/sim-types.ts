@@ -1,11 +1,27 @@
 /** Serializable simulation results shared by the server runners and the result panels (no server imports). */
 
-export type SimLine = { code: string; multiplier: number; hours: number; amount: number | null };
+export type SimLine = {
+  code: string;
+  multiplier: number;
+  hours: number;
+  amount: number | null;
+  /** work, leave, holiday, adder, supplement, comp_payout, callback_minimum. */
+  source?: string;
+  compensated?: boolean;
+  /** The engine's reasons for this line, in plain English. */
+  why?: string[];
+};
 
 export type PaySimColumn = {
   hours: number;
   amount: number | null;
   compHours: number;
+  /** Comp paid out, expired, and overtime paid in cash because the bank was at its cap. */
+  compPaidOut?: number;
+  compExpired?: number;
+  compOverCap?: number;
+  /** Period-level reasons (work-period totals, comp expiry). */
+  notes?: string[];
   lines: SimLine[];
   /** Why this column has no result (for example no approved rules yet). */
   problem: string | null;

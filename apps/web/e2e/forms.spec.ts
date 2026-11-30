@@ -141,7 +141,7 @@ test('fill, sign (typed and drawn), approve, return and correct, verify; officer
   await page.goto('/admin/form-definitions');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Form builder');
   await expect(page.getByRole('list', { name: 'Forms' })).toContainText('Incident / Injury Report');
-  await page.getByRole('link', { name: 'Create a new form' }).click();
+  await page.getByRole('link', { name: 'Advanced builder' }).click();
   const builder = page.getByRole('form', { name: 'Save form definition' });
   await builder.getByLabel('Form name').fill('Station Visitor Log');
   await builder.getByRole('button', { name: 'Add a field' }).click();

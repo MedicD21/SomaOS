@@ -46,3 +46,25 @@ export const DEFAULT_ROLES: DepartmentTemplate['roles'] = [
   { key: 'cs_officer', label: 'Controlled-Substance Officer', permissions: [...OFFICER, ...READER, ...CUSTODY_OFFICER] },
   { key: 'external', label: 'External / Mutual Aid', permissions: [] },
 ];
+
+/**
+ * Time sign-off (appended so other slices can keep editing the role lines above): everyone who works shifts signs
+ * their own time sheet; officers approve the members they cover; payroll signs too and sees everything through pay.view.
+ */
+const TIMESHEET_GRANTS: Record<string, Permission[]> = {
+  chief_officer: ['timesheet.sign', 'timesheet.approve'],
+  shift_commander: ['timesheet.sign', 'timesheet.approve'],
+  company_officer: ['timesheet.sign', 'timesheet.approve'],
+  member: ['timesheet.sign'],
+  volunteer: ['timesheet.sign'],
+  probationary: ['timesheet.sign'],
+  scheduler: ['timesheet.sign'],
+  payroll_hr: ['timesheet.sign'],
+  training_officer: ['timesheet.sign'],
+  logistics_officer: ['timesheet.sign'],
+  ems_officer: ['timesheet.sign'],
+  cs_officer: ['timesheet.sign'],
+};
+for (const role of DEFAULT_ROLES) {
+  for (const p of TIMESHEET_GRANTS[role.key] ?? []) if (!role.permissions.includes(p)) role.permissions.push(p);
+}

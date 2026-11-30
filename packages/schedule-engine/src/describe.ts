@@ -49,6 +49,42 @@ export function describePayRules(r: PayRules): string[] {
       `Members who ask for it take overtime and other premium hours as comp time (${num(c.multiplier)}x the hours credited to "${c.bankKey}"); everyone else is paid cash.`,
     );
   }
+  if (c.bankKey) {
+    if (c.useMultiplier !== undefined && c.useMultiplier !== 1) lines.push(`Comp time is paid at ${num(c.useMultiplier)}x when it is used or paid out.`);
+    if (c.useByDays) lines.push(`Comp time not used within ${plural(c.useByDays, 'day')} of being earned expires, oldest first.`);
+    if (c.cap !== null && c.cap !== undefined) lines.push(`The comp balance is capped at ${num(c.cap)} h; overtime that would go above it is paid in cash.`);
+    if (c.mode !== 'never' || c.payoutCode) lines.push(`Members may ask to be paid out comp hours; approved payouts are paid under "${c.payoutCode ?? wp.code}" when the pay period closes.`);
+  }
+  for (const [code, rule] of Object.entries(r.leaveOvertime ?? {})) {
+    const how = {
+      none: 'does not count toward overtime',
+      all: 'counts toward overtime like time worked',
+      scheduled_only: 'counts toward overtime that is part of the schedule, but not toward extra hours',
+    }[rule.mode];
+    lines.push(`Leave "${code}" ${how}${rule.mode !== 'none' && rule.overtimePortionCode ? `; the part above the threshold is paid at ${num(wp.multiplier)}x under "${rule.overtimePortionCode}"` : ''}.`);
+  }
+  for (const a of r.adders ?? []) {
+    const when: string[] = [];
+    if (a.workTypes?.length) when.push(`on ${a.workTypes.join(', ')} shifts`);
+    if (a.minConsecutiveHours) when.push(`after ${num(a.minConsecutiveHours)} consecutive hours`);
+    if (a.ranks?.length) when.push(`for rank ${a.ranks.join(' or ')}`);
+    if (a.roles?.length) when.push(`for role ${a.roles.join(' or ')}`);
+    lines.push(`${a.label} adds $${num(a.amountPerHour)} an hour under "${a.code}"${when.length ? ` ${when.join(', ')}` : ' on every hour'}; it is ${a.includeInOvertimeRate ? 'included in' : 'not included in'} the overtime rate.`);
+  }
+  for (const s of r.supplements ?? []) {
+    lines.push(`${s.label}: $${num(s.amountPerYear)} a year for holding "${s.credentialType}", paid as ${plural(s.installments, 'installment')} under "${s.code}".`);
+  }
+  const h = r.holidays;
+  if (h) {
+    lines.push(
+      `Holidays on the department calendar are ${h.defaultElection === 'comp' ? 'taken as comp time' : 'paid'} unless the member chooses otherwise; pay is under "${h.payCode}" and comp is ${num(h.compFactor)} h per holiday hour.`,
+    );
+    lines.push(
+      h.electionWindow.kind === 'pay_period'
+        ? 'A choice counts only if it is made before the holiday’s pay period ends.'
+        : `A choice counts only if it is made within ${plural(h.electionWindow.days, 'day')} of the holiday.`,
+    );
+  }
   return lines;
 }
 
@@ -57,8 +93,12 @@ function describeEarn(e: EarnRule): string {
     case 'per_period':
       return `${num(e.hours)} h each period.`;
     case 'per_hours_worked':
-      return `${num(e.earnHours)} h for every ${num(e.perHours)} h worked.`;
+      return e.basis === 'paid_status'
+        ? `${num(e.earnHours)} h for every ${num(e.perHours)} h in paid status (worked plus paid leave).`
+        : `${num(e.earnHours)} h for every ${num(e.perHours)} h worked.`;
     case 'annual_front_load':
+      if (e.on === 'anniversary') return `${num(e.hours)} h credited on each hire anniversary.`;
+      if (e.on && e.on !== '01-01') return `${num(e.hours)} h credited each year on ${e.on} (MM-DD).`;
       return `${num(e.hours)} h credited at the start of each year.`;
     case 'manual':
       return 'no automatic accrual; balances are changed by hand.';
@@ -73,6 +113,7 @@ export function describeAccrualPolicy(p: AccrualPolicy): string[] {
       : `Accrual is calculated every ${plural(p.period.days, 'day')} (starting ${p.period.anchor}).`,
   );
   for (const t of p.tiers) lines.push(`From ${plural(t.fromYears, 'year')} of service: ${describeEarn(t.earn)}`);
+  for (const g of p.anniversaryGrants ?? []) lines.push(`On completing ${plural(g.years, 'year')} of service: a one-off ${num(g.hours)} h.`);
   lines.push(p.cap === null ? 'There is no balance cap.' : `Earning stops when the balance reaches ${num(p.cap)} h.`);
   lines.push(
     p.waitingPeriodDays > 0
@@ -90,6 +131,14 @@ export function describeAccrualPolicy(p: AccrualPolicy): string[] {
     lines.push(`On ${p.carryover.resetOn}, the whole balance carries over.`);
   } else {
     lines.push(`On ${p.carryover.resetOn}, any balance above ${num(p.carryover.max)} h is forfeited.`);
+  }
+  const age = p.carryover.maxAgeYears ?? null;
+  if (age !== null && age > 0) {
+    lines.push(
+      p.carryover.ageExpiryNeedsApproval
+        ? `Hours still unused ${plural(age, 'year')} after they were earned (oldest first) are held for a leave manager to expire or keep.`
+        : `Hours still unused ${plural(age, 'year')} after they were earned (oldest first) expire.`,
+    );
   }
   return lines;
 }

@@ -11,6 +11,11 @@ export type StandingSeat = {
   effectiveFrom: IsoDate;
   effectiveTo: IsoDate | null;
   tz: string;
+  /**
+   * Pattern key (config_versions.key) this seat follows, from its unit's schedule group. Undefined
+   * uses every version passed in, which is right when the department has a single pattern.
+   */
+  patternKey?: string;
 };
 
 export type MemberStatus = { memberId: string; separatedOn: IsoDate | null };
@@ -43,8 +48,9 @@ export function planRegularRoster(input: {
     const from = s.effectiveFrom > input.from ? s.effectiveFrom : input.from;
     const to = minDate(input.toExclusive, s.effectiveTo, separated.get(s.memberId) ?? null);
     if (from >= to) continue;
+    const patterns = s.patternKey === undefined ? input.patterns : input.patterns.filter((p) => p.key === s.patternKey);
 
-    for (const v of input.patterns) {
+    for (const v of patterns) {
       const vFrom = localDateOf(v.effectiveFrom, s.tz);
       const vFromClipped = vFrom > from ? vFrom : from;
       // A mid-day effectiveTo still covers its local date; at local midnight the date itself is excluded.
@@ -57,7 +63,7 @@ export function planRegularRoster(input: {
       }
       if (vFromClipped >= vTo) continue;
       for (const inst of expandPattern(v.payload, s.platoon, vFromClipped, vTo, s.tz)) {
-        if (resolveEffective(input.patterns, startOfLocalDay(inst.date, s.tz)) !== v) continue;
+        if (resolveEffective(patterns, startOfLocalDay(inst.date, s.tz)) !== v) continue;
         const kelly = isKellyShift(v.payload, inst.index, s.kellyGroup);
         out.push({
           memberId: s.memberId,

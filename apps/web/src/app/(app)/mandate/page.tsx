@@ -64,7 +64,7 @@ export default async function MandatePage({ searchParams }: { searchParams: Prom
       .filter((u) => check(ctx, 'scheduling.roster.edit', { orgUnitPath: u.path }).allowed)
       .flatMap((u) => u.seats.filter((s) => s.seat.required && !s.assignment).map((s) => ({ id: s.seat.id, label: `${u.name} — ${s.seat.label}` })));
     const dayEnd = startOfLocalDay(addDays(date, 1), tz).getTime();
-    const pattern = (await loadPatterns(tx)).filter((p) => p.effectiveFrom.getTime() < dayEnd).at(-1)?.payload;
+    const pattern = (await loadPatterns(tx)).filter((p) => p.key === 'default' && p.effectiveFrom.getTime() < dayEnd).at(-1)?.payload;
     return { lists, list, staffing, short, entries, history, addable, seats, shiftStart: pattern?.shiftStart ?? '07:00', shiftHours: pattern?.shiftHours ?? 24 };
   });
   const { lists, list, staffing, short, entries, history, addable, seats } = data;

@@ -1,28 +1,13 @@
-import Link from 'next/link';
-import { getRequestContext, t } from '@/server/context';
-import { visibleAdminNav } from '@/server/nav';
-
-const TERM_FOR: Record<string, [string, string]> = { '/admin/shifts': ['shifts', 'Shifts'], '/admin/members': ['members', 'Members'] };
+import { AdminNav } from '@/components/admin-nav';
+import { getRequestContext } from '@/server/context';
+import { visibleAdminSectionsFor } from '@/server/nav';
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const ctx = await getRequestContext();
-  const items = visibleAdminNav(ctx);
+  const sections = visibleAdminSectionsFor(ctx);
   return (
-    <div className="grid gap-6 md:grid-cols-[12rem_1fr]">
-      <nav aria-label="Admin">
-        <ul className="space-y-1">
-          {items.map((i) => {
-            const term = TERM_FOR[i.href];
-            return (
-              <li key={i.href}>
-                <Link className="block rounded px-2 py-2 hover:bg-surface" href={i.href}>
-                  {term ? t(ctx, term[0], term[1]) : i.label}
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
-      </nav>
+    <div className="grid gap-6 md:grid-cols-[14rem_1fr]">
+      <AdminNav sections={sections} />
       <div className="min-w-0">{children}</div>
     </div>
   );

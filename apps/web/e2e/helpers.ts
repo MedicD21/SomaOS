@@ -29,3 +29,27 @@ export async function loginAdmin(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Verify' }).click();
   await expect(page).toHaveURL('/');
 }
+
+/** Opens an admin page from the grouped admin sidebar, expanding its group first when it is collapsed. */
+export async function openAdminNavItem(page: Page, group: string, item: string): Promise<void> {
+  const nav = page.getByRole('navigation', { name: 'Admin' });
+  const toggle = nav.getByRole('button', { name: group, exact: true });
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  await nav.getByRole('link', { name: item, exact: true }).click();
+}
+
+/**
+ * Opens the leave setup wizard (/admin/leave/setup) and presses Next until the step titled `title` shows.
+ * The wizard resumes where the department left it, so this works from any saved step before `title`.
+ */
+export async function openLeaveSetupStep(page: Page, title: 'Leave banks' | 'Leave types' | 'Accrual policies'): Promise<void> {
+  await page.goto('/admin/leave/setup');
+  const heading = page.locator('#leave-setup-heading');
+  await expect(heading).toBeVisible();
+  for (let i = 0; i < 3 && (await heading.textContent()) !== title; i++) {
+    const before = (await heading.textContent()) ?? '';
+    await page.getByRole('button', { name: 'Next' }).click();
+    await expect(heading).not.toHaveText(before);
+  }
+  await expect(heading).toHaveText(title);
+}

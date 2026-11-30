@@ -4,7 +4,8 @@ import { cancelOpenShiftSchema, claimOpenShiftSchema, decideClaimSchema, postOpe
 import type { ActionResult } from '@/server/actions';
 import { ActionError, runScoped, zodFieldErrors } from '@/server/actions';
 import { loadSeats } from '@/server/scheduling/load';
-import { claimQualification } from '@/server/scheduling/open-shifts';
+import { claimPieces, claimQualification } from '@/server/scheduling/open-shifts';
+import { parseSplits } from '@/server/scheduling/structure';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -39,12 +40,30 @@ export async function cancelOpenShift(id: string, _prev: ActionResult, form: For
   });
 }
 
+/**
+ * Claims an open shift, or one piece of it (`piece` = "<start ISO>|<end ISO>", one of the seat's split
+ * pieces). The database applies the department's claim limit by employment type.
+ */
 export async function claimOpenShift(id: string, _prev: ActionResult, form: FormData): Promise<ActionResult> {
   const parsed = claimOpenShiftSchema.safeParse({ id, note: form.get('note') ?? undefined });
   if (!parsed.success) return zodFieldErrors(parsed.error.issues);
   const v = parsed.data;
+  const piece = String(form.get('piece') ?? '');
   return runScoped(['scheduling.openshift.claim'], async (tx) => {
-    await tx`select app.claim_open_shift(${v.id}, ${v.note})`;
+    if (!piece) {
+      await tx`select app.claim_open_shift(${v.id}, ${v.note})`;
+      return 'Claimed. An officer will review it.';
+    }
+    const [start, end] = piece.split('|');
+    const [o] = await tx<{ start: Date; end: Date; splits: unknown; tz: string }[]>`
+      select lower(o.during) as start, upper(o.during) as "end", s.splits, coalesce(ou.timezone, t.timezone) as tz
+      from open_shifts o join seats s on s.id = o.seat_id join org_units ou on ou.id = s.org_unit_id join tenants t on t.id = o.tenant_id
+      where o.id = ${v.id}`;
+    if (!o || !start || !end) throw new ActionError('That open shift is no longer open.');
+    const chosen = claimPieces(o.start, o.end, parseSplits(o.splits), o.tz)
+      .find((p) => p.start.toISOString() === new Date(start).toISOString() && p.end.toISOString() === new Date(end).toISOString());
+    if (!chosen) throw new ActionError('Choose one of the listed parts of the shift.');
+    await tx`select app.claim_open_shift_part(${v.id}, ${chosen.start.toISOString()}::timestamptz, ${chosen.end.toISOString()}::timestamptz, ${v.note})`;
     return 'Claimed. An officer will review it.';
   });
 }

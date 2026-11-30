@@ -14,17 +14,20 @@ export type PatternValues = {
   kelly?: { everyNthShift: number };
 };
 
-export function PatternForm({ initial, shifts, platoonLabel }: {
+export function PatternForm({ initial, shifts, platoonLabel, patternKey = 'default' }: {
   initial: PatternValues;
   shifts: { key: string; label: string }[];
   platoonLabel: string;
+  /** Which pattern this draft belongs to (a schedule group's pattern key); 'default' is the department's first. */
+  patternKey?: string;
 }) {
   const [cycle, setCycle] = useState<boolean[]>(initial.cycle.map((c) => c === 'on'));
   const toggle = (i: number) => setCycle((c) => c.map((v, n) => (n === i ? !v : v)));
   return (
-    <ActionForm action={savePattern} label="Pattern draft" submitLabel="Save draft">
+    <ActionForm action={savePattern} label={patternKey === 'default' ? 'Pattern draft' : `Pattern draft (${patternKey})`} submitLabel="Save draft">
       {(e) => (
         <div className="space-y-4">
+          <input type="hidden" name="patternKey" value={patternKey} />
           <input type="hidden" name="cycle" value={cycle.map((on) => (on ? 'on' : 'off')).join(',')} />
           <fieldset className="space-y-2">
             <legend className="text-sm font-medium">Cycle ({cycle.length} days)</legend>

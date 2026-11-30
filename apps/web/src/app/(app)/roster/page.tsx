@@ -74,7 +74,7 @@ export default async function RosterPage({ searchParams }: { searchParams: Promi
           where tenant_id = app.tenant_id() and path::text = any (${parentPaths}::text[])`
       : [];
     const dayEnd = startOfLocalDay(addDays(date, 1), tz).getTime();
-    const pattern = (await loadPatterns(tx)).filter((p) => p.effectiveFrom.getTime() < dayEnd).at(-1)?.payload;
+    const pattern = (await loadPatterns(tx)).filter((p) => p.key === 'default' && p.effectiveFrom.getTime() < dayEnd).at(-1)?.payload;
     return { roster, members: [...members], parents: [...parents], shiftStart: pattern?.shiftStart ?? '07:00', shiftHours: pattern?.shiftHours ?? 24, staffing };
   });
 

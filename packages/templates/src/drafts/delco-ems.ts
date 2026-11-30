@@ -578,4 +578,23 @@ export const delcoEmsDraft: DepartmentTemplate = {
       platoons: { unit_1: 0, unit_2: 1, unit_3: 2 },
     },
   },
+  // Research 06 §1.1: captain units (Capt. 461/462) run 07:30–07:30 on the same rotation. Assign those
+  // units to the "Command" schedule after setup; the medic units follow the default pattern.
+  additionalPatterns: [
+    {
+      key: 'command',
+      label: 'Command units, 07:30',
+      payload: {
+        cycle: ['on', 'off', 'off'],
+        shiftStart: '07:30',
+        shiftHours: 24,
+        anchorDate: '2026-11-02',
+        platoons: { unit_1: 0, unit_2: 1, unit_3: 2 },
+      },
+    },
+  ],
+  scheduleGroups: [
+    { key: 'medic', label: 'Medic units', patternKey: 'default', sort: 1 },
+    { key: 'command', label: 'Command', patternKey: 'command', sort: 2 },
+  ],
 };

@@ -12,6 +12,7 @@
     "test:db": "vitest run tests/db --no-file-parallelism"
   },
   "dependencies": {
+    "@soma/importers": "workspace:*",
     "@soma/schedule-engine": "workspace:*",
     "@soma/validators": "workspace:*",
     "@supabase/supabase-js": "^2.119.2",

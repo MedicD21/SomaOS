@@ -2,9 +2,12 @@ import { addDays, expandPattern, localDateOf, type ShiftPattern } from '@soma/sc
 import { Forbidden } from '@/components/forbidden';
 import { Card } from '@/components/ui/card';
 import { check, getRequestContext, t, withCtxDb } from '@/server/context';
-import { listPatternVersions, type PatternVersion } from '@/server/scheduling/patterns';
+import Link from 'next/link';
+import { patternKeySchema } from '@soma/validators';
+import { PATTERN_KEY, listPatternVersions, type PatternVersion } from '@/server/scheduling/patterns';
+import { loadPatternKeys, loadScheduleGroups } from '@/server/scheduling/structure';
 import { PatternWorkbench } from '@/components/rule-builder/PatternWorkbench';
-import { approvePattern, simulatePatternDraft } from './actions';
+import { approvePatternFor, simulatePatternDraftFor } from './actions';
 import { PatternForm } from './forms';
 
 const PREVIEW_DAYS = 14;
@@ -45,9 +48,13 @@ export default async function PatternsPage({ searchParams }: { searchParams: Pro
   const tz = ctx.tenant.timezone;
   const platoonLabel = t(ctx, 'shift', 'Shift');
 
-  const { versions, shifts } = await withCtxDb(ctx, async (tx) => ({
-    versions: await listPatternVersions(tx),
+  const parsedKey = patternKeySchema.safeParse(sp.key ?? PATTERN_KEY);
+  const key = parsedKey.success ? parsedKey.data : PATTERN_KEY;
+  const { versions, shifts, keys, groups } = await withCtxDb(ctx, async (tx) => ({
+    versions: await listPatternVersions(tx, key),
     shifts: [...(await tx<{ key: string; label: string }[]>`select key, label from shifts order by sort, label`)],
+    keys: await loadPatternKeys(tx),
+    groups: await loadScheduleGroups(tx),
   }));
   const draft = versions.find((v) => v.status === 'draft');
   const today = localDateOf(new Date(), tz);
@@ -72,6 +79,24 @@ export default async function PatternsPage({ searchParams }: { searchParams: Pro
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-bold">Shift patterns</h1>
+      <Card title="Overview">
+        <p className="mb-3 text-sm text-muted">
+          Each pattern is a rotation and a start time. Schedules group the units that follow each pattern (for example
+          command units starting at 07:30). <Link className="font-semibold underline" href="/admin/scheduling/setup">Run scheduling setup</Link> to
+          set up the operational day, patterns, schedules, seats and splits step by step.
+        </p>
+        <ul aria-label="Patterns" className="space-y-1 text-sm">
+          {[...keys, ...(keys.some((k) => k.key === key) ? [] : [{ key, approved: false, draftVersion: null, shiftStart: null, shiftHours: null }])].map((k) => (
+            <li key={k.key}>
+              {k.key === key ? <span className="font-semibold" aria-current="page">{k.key === PATTERN_KEY ? 'Main pattern (default)' : k.key}</span>
+                : <Link className="underline" href={k.key === PATTERN_KEY ? '/admin/scheduling/patterns' : `/admin/scheduling/patterns?key=${k.key}`}>{k.key === PATTERN_KEY ? 'Main pattern (default)' : k.key}</Link>}
+              {' — '}{k.approved ? `approved${k.shiftStart ? `, starts ${k.shiftStart}` : ''}` : k.draftVersion ? `draft v${k.draftVersion}` : 'not set up'}
+              {groups.filter((g) => g.status === 'active' && g.patternKey === k.key).length > 0 &&
+                ` · used by ${groups.filter((g) => g.status === 'active' && g.patternKey === k.key).map((g) => g.label).join(', ')}`}
+            </li>
+          ))}
+        </ul>
+      </Card>
       {approved && (
         <p role="status" className="rounded-lg border border-line bg-surface p-4 text-sm font-medium">
           Approved v{approved.version} effective {approved.from}; replaced {approved.replaced} generated shifts from that date.
@@ -111,7 +136,7 @@ export default async function PatternsPage({ searchParams }: { searchParams: Pro
             ? 'Changes stay in this draft until it is approved.'
             : `Saving creates a draft copy of ${current ? `v${current.version}` : 'the pattern'}; the approved version is not changed.`}
         </p>
-        <PatternForm initial={payload} shifts={shifts} platoonLabel={platoonLabel} />
+        <PatternForm initial={payload} shifts={shifts} platoonLabel={platoonLabel} patternKey={key} />
       </Card>
 
       <Card title={draft ? `Simulate, compare and approve draft v${draft.version}` : 'Compare versions'}>
@@ -125,8 +150,8 @@ export default async function PatternsPage({ searchParams }: { searchParams: Pro
           shifts={shifts}
           canApprove={canApprove}
           defaultDate={addDays(today, 1)}
-          simulate={simulatePatternDraft}
-          approve={approvePattern}
+          simulate={simulatePatternDraftFor.bind(null, key)}
+          approve={approvePatternFor.bind(null, key)}
         />
       </Card>
 

@@ -8,8 +8,9 @@ import { loadAssets, loadUnits } from '@/server/inventory/assets';
 import { loadTemplate } from '@/server/inventory/checklists';
 import { CompleteForm } from '../forms';
 
-export default async function CompletePage({ params }: { params: Promise<{ templateId: string }> }) {
+export default async function CompletePage({ params, searchParams }: { params: Promise<{ templateId: string }>; searchParams: Promise<{ asset?: string }> }) {
   const { templateId } = await params;
+  const { asset: defaultAssetId } = await searchParams;
   if (!z.uuid().safeParse(templateId).success) notFound();
   const ctx = await getRequestContext();
   if (!ctx.tenant.enabledModules.includes('inventory')) return <Forbidden reason="assets and inventory are not enabled for this department" />;
@@ -35,6 +36,7 @@ export default async function CompletePage({ params }: { params: Promise<{ templ
             items={template.items}
             assets={assets ? assets.map((a) => ({ id: a.id, label: `${a.name}${a.unitName ? ` — ${a.unitName}` : ''}` })) : null}
             units={units}
+            defaultAssetId={defaultAssetId}
           />
         )}
       </Card>

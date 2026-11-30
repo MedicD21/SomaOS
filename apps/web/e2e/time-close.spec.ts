@@ -93,7 +93,7 @@ test('officers record time in scope, payroll closes the period, comp is credited
 
   // 3. A plain member has no Time page.
   await signIn(page, 'member@soma.local');
-  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Time' })).toHaveCount(0);
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Time', exact: true })).toHaveCount(0);
   await page.goto('/time');
   await expect(page.getByRole('heading', { name: 'Not allowed' })).toBeVisible();
 

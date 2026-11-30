@@ -32,6 +32,28 @@ export function customFromForm(defs: FieldDefRow[], form: FormData): Record<stri
   return out;
 }
 
+/**
+ * Same as customFromForm, for answers a wizard sends as JSON (strings from inputs, booleans from
+ * checkboxes, string arrays from multi-selects). Unknown keys are dropped.
+ */
+export function customFromValues(defs: FieldDefRow[], raw: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const d of defs) {
+    const v = raw[d.key];
+    if (d.type === 'multi_select') {
+      const list = Array.isArray(v) ? v.map(String).filter(Boolean) : [];
+      if (list.length) out[d.key] = list;
+    } else if (d.type === 'boolean') {
+      out[d.key] = v === true || v === 'on';
+    } else {
+      const s = v === null || v === undefined ? '' : String(v).trim();
+      if (s === '') continue;
+      out[d.key] = d.type === 'number' || d.type === 'integer' ? Number(s) : s;
+    }
+  }
+  return out;
+}
+
 /** Validates custom values, keeping existing values of archived/hidden fields. */
 export function validateCustom(defs: FieldDefRow[], values: Record<string, unknown>, existing: Record<string, unknown> = {}) {
   const visibleKeys = new Set(defs.map((d) => d.key));

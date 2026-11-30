@@ -2,6 +2,7 @@ import 'server-only';
 import { daysBetween, planRegularRoster, type IsoDate, type StandingSeat } from '@soma/schedule-engine';
 import type { Tx } from '@/server/db';
 import { loadPatterns } from './load';
+import { PATTERN_KEY } from './patterns';
 import type { Can } from './roster';
 
 export const MAX_GENERATE_DAYS = 120;
@@ -34,20 +35,25 @@ export async function generateRoster(
 
   const patterns = await loadPatterns(tx);
   const standingRows = await tx<
-    { member_id: string; seat_id: string; platoon: string; kelly_group: number | null; ef: string; et: string | null; tz: string }[]
+    { member_id: string; seat_id: string; platoon: string; kelly_group: number | null; ef: string; et: string | null; tz: string; pattern_key: string | null }[]
   >`
     select ss.member_id, ss.seat_id, sh.key as platoon, ss.kelly_group,
            lower(ss.effective)::text as ef, upper(ss.effective)::text as et,
-           coalesce(ou.timezone, t.timezone) as tz
+           coalesce(ou.timezone, t.timezone) as tz, g.pattern_key
     from standing_seats ss
     join shifts sh on sh.id = ss.platoon_shift_id
     join seats s on s.id = ss.seat_id and s.status = 'active'
     join org_units ou on ou.id = s.org_unit_id
+    left join schedule_groups g on g.id = ou.schedule_group_id and g.status = 'active'
     join tenants t on t.id = ss.tenant_id
     where ss.tenant_id = app.tenant_id()
       and ss.effective && daterange(${from}::date, ${toExclusive}::date)`;
   if (patterns.length === 0 || standingRows.length === 0) return { inserted: 0, skipped: 0 };
 
+  // Each seat follows its unit's schedule group pattern; a group whose pattern has no approved
+  // version yet falls back to the default pattern, so nothing silently stops being generated.
+  const keys = new Set(patterns.map((p) => p.key));
+  const keyFor = (k: string | null): string | undefined => (keys.size <= 1 ? undefined : k && keys.has(k) ? k : PATTERN_KEY);
   const standing: StandingSeat[] = standingRows.map((r) => ({
     memberId: r.member_id,
     seatId: r.seat_id,
@@ -56,6 +62,7 @@ export async function generateRoster(
     effectiveFrom: r.ef,
     effectiveTo: r.et,
     tz: r.tz,
+    patternKey: keyFor(r.pattern_key),
   }));
   const memberIds = [...new Set(standing.map((s) => s.memberId))];
   const members = await tx<{ id: string; separated_on: string | null }[]>`

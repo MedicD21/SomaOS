@@ -199,7 +199,8 @@ Run `pnpm db:reset` before `pnpm test:db` if you have just run the end-to-end su
 in the demo department, and a few database tests expect a freshly seeded database. CI uses a separate database per job.
 
 ## Onboarding a new member
-1. An admin adds the member (with an email) and clicks **Send sign-in invitation** on their page. This queues an
+1. An admin adds the member with the **Add a member** wizard (Admin → People → Members → Add a member), giving an email and
+   ticking the invitation on its last step, or later clicks **Send sign-in invitation** on the member's page. This queues an
    `invite-member` job and an invitation record; nothing is linked to any account yet.
 2. The worker emails the invitee. A **new** email gets Supabase's invitation link; an email that already has an account
    gets a notice to sign in and accept at `/invites`.
@@ -716,3 +717,465 @@ NinthBrain importer, competency programs and task books, instructor qualificatio
 
 ### Tests
 `packages/db/tests/training-{catalog,sessions,roster}.test.ts`, `packages/schedule-engine/tests/training.test.ts`, `packages/validators/tests/training.test.ts`, `apps/worker/tests/db/training-reminders.test.ts`, `apps/web/tests/db/training.test.ts`, `apps/web/e2e/training.spec.ts`.
+
+## Wizards and admin navigation
+
+Plan: `docs/superpowers/plans/2026-11-28-admin-wizards-foundation.md`. Pages: `/admin` (setup overview), `/admin/setup`
+(department setup), `/admin/members/new` (add a member).
+
+Admin pages are grouped in a sidebar (Department, People, Scheduling, Time, pay and leave, Training, Documents and forms,
+Inventory and assets, Controlled substances, Compliance). `/admin` shows every group as a card with each page's setup
+status and a **Continue setup** link. Configuration is guided: a wizard walks one section at a time, validates each step,
+shows a review and saves through the same server actions as the plain pages. Progress is saved after every step
+(`setup_progress`), so people can stop and resume.
+
+### Pieces
+| What | Where |
+|---|---|
+| Nav registry (groups, items) | `apps/web/src/lib/admin-registry.ts` (`ADMIN_GROUPS`, `ADMIN_ITEMS`, `visibleAdminSections`) |
+| Sidebar | `apps/web/src/components/admin-nav.tsx`; server wrapper `visibleAdminSectionsFor(ctx)` in `src/server/nav.ts` |
+| Setup status probes | `apps/web/src/server/setup-status.ts` (`SETUP_PROBES`, keyed by href) |
+| Wizard framework | `apps/web/src/components/wizard/` (`Wizard`, `WizardDefinition`, `WizardStep`, `StepProps`, fields, `toFormData`) |
+| Wizard registry (permission, page, progress scope) | `apps/web/src/components/wizard/registry.ts` (`WIZARDS`) |
+| Progress server actions | `apps/web/src/app/(app)/admin/wizard-actions.ts`; loader `loadWizardProgress` in `src/server/wizard-progress.ts` |
+| Progress table and functions | `supabase/migrations/20261128000100_setup_progress.sql` |
+| Step schemas | `packages/validators/src/wizards.ts` |
+| Reference wizards | `admin/members/new/add-member-wizard.tsx`, `admin/setup/department-setup-wizard.tsx` |
+
+### Recipe: add an admin page to the navigation
+1. Build the page under `apps/web/src/app/(app)/admin/<path>/page.tsx` with its own permission check (the nav only hides
+   links; the page and the database still enforce).
+2. Append one line at the end of its group's block in `ADMIN_ITEMS`:
+   ```ts
+   { group: 'time-pay-leave', href: '/admin/holidays', label: 'Holidays', description: 'Paid holidays and how they are paid.',
+     anyOf: ['pay.manage'], module: 'pay' },
+   ```
+   Add `wizard: '<key>'` when the page has a guided flow, `term: 'shifts'` to follow the department's own word.
+   A new group goes in `AdminGroupKey` and `ADMIN_GROUPS` (display order).
+3. Optional: a setup-status probe in `SETUP_PROBES`, keyed by the same href, returning `'done'` once something is
+   configured (`exists(...)`) or `config(tx, '<kind>')` for versioned config (draft = in progress, approved = done).
+4. `pnpm -F @soma/web test` (`tests/admin-registry.test.ts`) fails on a duplicate href, an unknown permission or wizard,
+   a missing `page.tsx`, or an admin page directory that is not in the registry.
+5. E2E: groups start collapsed except the current page's group. Open a page with
+   `openAdminNavItem(page, 'Time, pay and leave', 'Holidays')` from `e2e/helpers.ts`, or `page.goto` it.
+
+### Recipe: add a wizard
+1. **Register it** in `WIZARDS` (`components/wizard/registry.ts`):
+   ```ts
+   'holiday-setup': { title: 'Holiday setup', href: '/admin/holidays/setup', permission: 'pay.manage', progress: 'department' },
+   ```
+   `progress: 'personal'` gives each user their own draft (use it for "add one X" wizards).
+2. **Step schemas** in `packages/validators/src/wizards.ts` (or the feature's validator file), with a test. Each validates
+   one step's values as the browser holds them (strings; `""` means none). Keep your own messages ("Required",
+   "Use YYYY-MM-DD"); zod's developer wording is rewritten for people.
+3. **Definition** in a client module next to the page (`'use client'`), as a module-level constant:
+   ```tsx
+   'use client';
+   import { holidayBasicsSchema } from '@soma/validators';
+   import { IDLE, Wizard, WizardText, toFormData, type SavedProgress, type StepProps, type WizardDefinition } from '@/components/wizard';
+   import { saveHoliday } from '../actions'; // an EXISTING (prev, FormData) server action
+
+   export type HolidayContext = { payCodes: { value: string; label: string }[] };
+
+   function Basics(p: StepProps<HolidayContext>) {
+     return <WizardText step={p} name="label" label="Holiday name" required hint="As it appears on timesheets." />;
+   }
+
+   export const holidayWizard: WizardDefinition<HolidayContext> = {
+     key: 'holiday-setup',
+     title: 'Holiday setup',
+     steps: [
+       {
+         key: 'basics', title: 'The holiday', description: 'Name and date.', help: 'Longer help text.',
+         schema: holidayBasicsSchema,
+         defaults: () => ({ label: '' }),
+         skipIf: (_data, ctx) => ctx.payCodes.length === 0, // optional
+         Component: Basics,
+         summary: (v) => [{ label: 'Name', value: String(v.label ?? '') }],
+       },
+     ],
+     review: { title: 'Review and save', description: 'What will be saved.', submitLabel: 'Save holiday' },
+     commit: (data) => saveHoliday(IDLE, toFormData({ label: data.basics?.label })),
+   };
+
+   export function HolidayWizard({ context, saved }: { context: HolidayContext; saved: SavedProgress }) {
+     return <Wizard definition={holidayWizard} context={context} saved={saved} exitHref="/admin/holidays" />;
+   }
+   ```
+4. **Page** (server component): check the permission, load the options the steps need into a serialisable `context`,
+   load saved progress, render the wizard:
+   ```tsx
+   const saved = await loadWizardProgress(ctx, 'holiday-setup');
+   return <HolidayWizard context={context} saved={saved} />;
+   ```
+5. **Writes** go only through existing server actions or SQL functions (RLS applies). Pick one style per step:
+   - *Collect, review, commit*: steps only collect; `commit` calls one server action. For several related rows, write
+     one action that does it in **one transaction** reusing shared helpers (see `addMemberFromWizard` and
+     `src/server/members.ts`). Return `fieldErrors` keyed `"<step>.<field>"` and the wizard sends the user back to that
+     step with the error shown.
+   - *Save as you go*: a step's `save(values, data, ctx)` runs after it validates (e.g. `saveSettings` in department
+     setup); a failed result keeps the user on the step.
+   - *Embed an existing form*: set `form: false` and render the page's existing `ActionForm` component in the step
+     (department setup's `AddUnitForm`, `SeatForm`, ...). The page re-renders after each save, so lists in `context`
+     update.
+6. **Link it**: set `wizard: '<key>'` on the registry item, and link to the wizard page from the plain page
+   (e.g. **Add a member** on `/admin/members`).
+7. **Tests**: schema tests in `packages/validators/tests`; e2e that walks the wizard and asserts on the resulting list
+   (the wizard is replaced by its done screen after success). Discard leftover drafts in `beforeAll`:
+   `update setup_progress set discarded_at = now() where wizard_key = '<key>' and completed_at is null and discarded_at is null`.
+
+### Rules the framework enforces
+- Next validates the current step; the step list only jumps to finished steps or the first unfinished one; every
+  active step is validated again before the commit; skipped steps' answers never reach the commit.
+- Focus moves to the step heading on every step change; errors are announced (`role="alert"`) and each invalid input has
+  `aria-invalid` and `aria-describedby` pointing at its message.
+- `setup_progress`: readable only by holders of the wizard's permission in the same department (personal drafts only by
+  their author); written only through `app.save_setup_progress`, `app.complete_setup_progress` and
+  `app.discard_setup_progress`; audited; rows are kept (discard marks them). The browser never chooses the permission.
+
+### Add a member (reference)
+Identity → rank and assignment → roles (only roles the caller may grant; whole department or their station) → credentials
+(expiry calculated from the type and previewed) → department fields → invitation → review. Saved in one transaction by
+`addMemberFromWizard`; certificates are attached on the done screen. Needs `admin.members.manage`; the roles step needs
+`admin.roles.manage` and the credentials step `credentials.manage` (each is skipped without it).
+
+### Department setup (reference)
+Basics (name, time zone, terminology) → modules → org structure → ranks → shifts and platoons → shift pattern (draft; approve
+it under Shift patterns after simulating) → credential types → seats → finish. Needs `admin.tenant.manage`; steps whose
+permission or module is missing are skipped.
+
+### Tests
+`packages/db/tests/setup-progress.test.ts`, `packages/validators/tests/wizards.test.ts`, `apps/web/tests/wizard-state.test.ts`,
+`apps/web/tests/admin-registry.test.ts`, `apps/web/e2e/admin-wizards.spec.ts`, `apps/web/e2e/admin-people.spec.ts`.
+
+## Schedule views and schedule structure
+
+Migration `20261128000500_schedule_structure.sql`. Pages: `/daily` (Daily summary), `/schedule` (My schedule, month),
+`/admin/scheduling/setup` (scheduling setup wizard), `/admin/scheduling/patterns` and `/admin/scheduling/seats` (overviews).
+Research 06 §1.2, §1.9 and §5 items 13–14. Nothing is department-specific: day starts, split points and claim limits are settings.
+
+### Model
+| What | Where |
+|---|---|
+| Schedule groups: units sharing a pattern (e.g. medic units 06:00, command 07:30) | `schedule_groups`; `org_units.schedule_group_id`; pattern = `config_versions` kind `schedule.pattern`, key `pattern_key` (`default` when a unit has no group) |
+| Seat splits: `[{label, breaks: [hours after the shift start]}]` | `seats.splits` (written by `app.set_seat_splits`) |
+| Operational day start ("Split Time of Day") and open-shift claim limits by employment type | `schedule_settings` (`app.save_schedule_settings`) |
+| Saved daily/month filters (private to their author) | `schedule_view_prefs` (`app.save_schedule_view_pref`, `app.archive_schedule_view_pref`) |
+| Partial open-shift claims | `open_shift_claims.claim_during`; `app.claim_open_shift_part`; `app.decide_claim` fills the piece and re-posts the rest |
+
+Writes only through the `app.*` functions (department-wide `scheduling.config.manage`, checked in SQL); rows are archived,
+never deleted; every table is audited. `app.claim_open_shift` now applies the employment-type limit too.
+
+### Engine (`packages/schedule-engine/src/daily.ts`)
+`operationalWindow`, `splitPieces` (wall-clock hours, DST-safe), `pieceBoundaries`, `seatCoverage` (assigned rows plus "Open" gaps),
+`checkPartialClaim`, `platoonsOn`. `planRegularRoster` takes `StandingSeat.patternKey`; generation sets it from the unit's group
+(falls back to `default` when that key has no approved version). Staffing (`evaluateStaffing`) already counts split pieces
+minute by minute; `tests/staffing.test.ts` "split seats" covers it.
+
+### Views
+- **Daily summary** (`src/server/scheduling/daily.ts`, `app/(app)/daily`): one block per unit (its own start time), one row per
+  seat piece: Start, Stop, Position, Member ("Open" when uncovered), Clock in/out (columns appear only when time-clock data
+  exists; none is stored yet), Pay code (from the approved pay rules of the member's employee group). Sections: Extra hours
+  (seatless shifts and time entries), Trades, Time off, Events (training sessions); each can be hidden. Day / week / month,
+  filter by schedule group and unit, saved views.
+- **My schedule**: the platoon on duty printed on every day (main pattern), chips for shifts, time off, trades, open shifts
+  and events; toggles (`?show=`) and saved views. `[data-shift]` marks shift chips only.
+- **Open shifts**: when the seat is split, members choose the whole shift or one piece; the server accepts only listed pieces.
+  Pieces are cut from the open shift's own start, so a re-posted remainder is offered whole.
+
+### Scheduling setup wizard
+Operational day and claim limits (saved as you go) → shift patterns (one per key; approve each under Shift patterns after
+simulating) → schedules (groups and which units follow them) → seats and splits → staffing rules (link) → review.
+Registered as `scheduling-setup` (department progress, `scheduling.config.manage`).
+
+### Templates
+`DepartmentTemplate.additionalPatterns` (seeded as drafts) and `scheduleGroups` are optional. The Delaware County draft adds
+a 07:30 `command` pattern and Medic/Command groups; assign Capt. 461/462 to Command after setup.
+
+### Tests
+`packages/schedule-engine/tests/daily.test.ts`, `staffing.test.ts` (split seats), `roster.test.ts` (several patterns),
+`packages/db/tests/schedule-structure.test.ts`, `packages/validators/tests/schedule-structure.test.ts`,
+`apps/web/tests/db/schedule-views.test.ts`.
+## Leave engine and leave setup
+
+Plan: `docs/superpowers/plans/2026-11-28-leave-engine-setup.md`. Pages: `/admin/leave/setup` (wizard), `/admin/leave` (overview).
+Everything below is configuration; no department's numbers are built in.
+
+### Leave setup wizard (`leave-setup`, needs `leave.manage`, department-wide progress)
+Banks → leave types (bank, documentation, notice, audience, use limit) → accrual policy per bank (the rule workbench: guided
+form, Advanced JSON, Simulate a year for a real or sample member, Approve) → finish. Each step embeds the existing forms, so
+it saves as you go. A bank without a saved draft or approved policy blocks the policies step. `/admin/leave` lists banks,
+types and policy status, holds the operational tasks (leave limits, balance adjustments, hours waiting to expire) and links
+into the wizard.
+
+### Use limits per leave type
+`leave_types.use_limit_count` + `use_limit_period` (`calendar_year` or `rolling_12_months`) and `min_hours_per_use`.
+`app.request_leave` counts the member's **pending and approved** requests of that type whose start date falls in the window
+and refuses with `Use limit: <type> can be used at most N times per calendar year (M already requested or approved in YYYY).`
+or `Minimum use: <type> must be at least H h each time (this request is X h).` (same wording as `checkUseLimit` in the engine).
+
+### Accrual policy additions (all optional; older policies are unchanged)
+| Field | Meaning |
+|---|---|
+| `anniversaryGrants: [{ years, hours }]` | one-off lump in the period containing the N-th hire anniversary, on top of the tier; not held back by the waiting period; fraction and cap apply |
+| `earn.on` on `annual_front_load` | `MM-DD` (default `01-01`) or `anniversary` (each hire anniversary from year 1) |
+| `earn.basis` on `per_hours_worked` | `worked` (default) or `paid_status`: hours worked plus paid leave (shifts freed by approved leave of a type that draws from a bank) |
+| `carryover.maxAgeYears` | hours still unused N years after they were earned expire, oldest first (FIFO lots; uses, expiries and negative adjustments consume the oldest lots) |
+| `carryover.ageExpiryNeedsApproval` | aged hours are held in `leave_expiry_reviews` instead; a department-wide leave manager expires them or keeps them with a reason (`app.decide_leave_expiry`) on `/admin/leave` |
+
+The worker checks age at the end of each completed accrual period: an `expire` ledger row (`run_key age:<date>`) or a held
+review (one per member, bank and date). Held and kept hours count as already gone, so they are never proposed twice.
+Expiring a held review posts `expire` with `run_key age-review:<id>`, at most the current balance. The ledger stays append-only.
+
+### Tests
+`packages/schedule-engine/tests/accrual-rules.test.ts`, `packages/validators/tests/leave-setup.test.ts`,
+`packages/db/tests/leave-engine.test.ts`, `apps/worker/tests/db/leave-accrual.test.ts`, `apps/web/e2e/leave-admin.spec.ts`.
+## Trade rules
+
+Plan: `docs/superpowers/plans/2026-11-28-trade-rules.md`. Pages: **Admin → Scheduling → Trades** (`/admin/scheduling/trades`),
+wizard `/admin/scheduling/trades/setup` (key `trade-rules`, department-wide progress, needs `scheduling.config.manage`).
+
+Every rule is optional (off until set) and generic; a department switches on what its contract says.
+
+| Rule | Setting | Checked |
+|---|---|---|
+| Eligibility | minimum combined balance across chosen leave banks | both members |
+| Payback window | most days between the two shifts of the swap (both dates are always recorded) | the trade |
+| Continuous hours | most hours in a row including the traded shift (shifts that touch end to start count as one stretch) | both members |
+| Vehicle warning | after N h in a row: "must not drive" | warning only, never blocks |
+| Same-day trades | a shift given away that starts within N h; at most M per rolling K months (pending and approved count; withdrawn, declined, denied do not) | the member giving it away |
+| Normal schedule only | both shifts must be type `regular` (overtime, holdover, already-traded shifts cannot be traded) | both shifts |
+| No-show bar | N no-shows within W months bar the member for B months | both members |
+
+- **Enforced in SQL** by a `before insert or update of status` trigger on `shift_trades` (`app.trade_rules_guard`): when a trade
+  is requested, and again when the counterparty accepts. The first failing rule refuses with `Trade rule: <reason>`. Reasons that
+  reveal another member's leave balance or no-show history are replaced by a neutral sentence for the other party.
+  `request_trade` / `respond_trade` were not changed.
+- **Same-day trades:** the trigger freezes `requester_unforeseen` / `counterparty_unforeseen` on the trade (so changing the rule
+  later does not rewrite history) and notifies the duty officers: members holding `scheduling.roster.edit` department-wide or over
+  the shift's station (`duty_officer_notified_at`).
+- **No-shows** (`trade_no_shows`): an officer with roster edit at the shift's station records one after the shift starts
+  (`app.record_trade_no_show`). The shift's hours are charged, unpaid, as a negative `adjust` ledger entry to the configured bank of
+  the member who traded the shift away (default) or of the no-show. `app.void_trade_no_show` (reason required) reverses the charge
+  and lifts any bar it caused. Rows are never deleted.
+- **Storage:** `trade_rules` (one row per department) and `trade_rule_banks` (removed banks are kept with `included = false`);
+  written only by `app.save_trade_rules(jsonb)`; audited; readable by every member. `app.trade_rules_doc()` returns the
+  document (`TradeRules` in `@soma/validators`). Rules take effect when saved; history is in the audit log (no effective dating).
+- **Explain:** `app.trade_rule_check` returns one row per rule and member (`rule`, `severity` block/warn/info, `ok`, `message`).
+  The wizard's **Try it** step calls `app.preview_trade_rules` (department-wide `scheduling.config.manage`) with the draft rules,
+  so the preview is exactly what enforcement would say. `describeTradeRules` (`@soma/schedule-engine`) gives one sentence per rule.
+- **Overtime flag (pay integration point):** `tradeHoursCountTowardOvertime` is stored on `trade_rules` and readable by
+  `tradeHoursCountTowardOvertime(tx)` in `apps/web/src/server/scheduling/trade-rules.ts`. The pay engine is not changed here: the pay
+  rules owner applies it with `withTradeOvertimeFlag(payRules, flag)` (`@soma/schedule-engine`, sets
+  `assignments.trade.countsTowardFlsa`) before `computePay`. Until then the pay rules' own `trade` setting decides.
+- **Not yet:** crediting the absent member "as if worked" in pay; making a no-show shift unpaid in pay (the ledger charge is
+  recorded, pay does not read it yet); a gap tolerance for "continuous" hours; effective-dated rule versions; showing rule
+  reasons to members before they propose (they see the refusal reason).
+- **Tests:** `packages/db/tests/trade-rules.test.ts`, `packages/validators/tests/trade-rules.test.ts`,
+  `packages/schedule-engine/tests/trade-rules.test.ts`, `apps/web/e2e/trade-rules.spec.ts`.
+## Pay extensions: leave and overtime, comp time, add-ons, supplements, holidays
+
+Migration `20261128000200_pay_extensions.sql`. Engine: `packages/schedule-engine/src/pay.ts`, `holidays.ts`. Pages: **Admin → Pay** (rule builder), **Admin → Holidays** (`/admin/holidays`, wizard `/admin/holidays/new`). Nothing is department-specific: every value is the department's own answer.
+
+All new pay-rule settings are optional, so existing rules keep working:
+- **`leaveOvertime`** (per leave type key): `mode` `none` | `all` | `scheduled_only`, and `overtimePortionCode`. Scheduled-only leave counts toward the threshold for scheduled shifts, but extra hours (overtime, holdover, callback, and every recorded time entry) are measured without it. With an overtime-portion code, leave hours above the threshold are paid at the work period's overtime multiplier under that code. Leave types not listed follow their *counts as time worked* flag.
+- **`compTime`**: `multiplier` (accrual), `useMultiplier` (comp leave taken and payouts), `useByDays` (lots expire oldest first; `compTimeLots`), `cap` (overtime above it is paid in cash), `payoutCode`. Members ask for payouts (`app.request_comp_payout`, within their balance net of open requests); payroll approves or denies (`app.decide_comp_payout`); either may cancel before payment. Closing a period pays approved payouts and posts expiries to the leave ledger; reopening reverses both and returns payouts to approved.
+- **`adders`**: dollars per hour, with eligibility (shift types, minimum consecutive hours on the shift, rank keys, role keys) and `includeInOvertimeRate` (overtime hours pay the add-on × the overtime multiplier). Facts come from `app.pay_member_facts` (pay viewers need not hold credential or admin rights).
+- **`supplements`**: a yearly amount per credential type, paid as `amountPerYear / installments` each pay period while the credential is valid on the period's last day.
+- **`holidays`** policy: `payCode`, `defaultElection` (`pay` | `comp`), `compFactor`, `electionWindow` (`pay_period` or N `days` after the observed date). The calendar lives in `holidays` (fixed date, nth weekday, or explicit date; observed rule none / nearest / next / previous weekday; hours). Members record a choice with `app.elect_holiday` (append-only; latest timely choice wins; payroll may record for anyone). A holiday is credited in the pay period holding its observed date.
+
+Explain and simulate: `describePayRules` covers every setting; simulation lines show their source (leave, holiday, add-on, supplement, comp payout), comp credited / paid out / expiring / over-cap, and the engine's reasons for the draft. The CSV labels each kind.
+
+Tests: `packages/schedule-engine/tests/pay-extensions.test.ts`, `holidays.test.ts`; `packages/db/tests/pay-extensions.test.ts`; `packages/validators/tests/pay.test.ts`, `pay-wizards.test.ts`; `apps/web/tests/rule-specs.test.ts`.
+
+Not yet: a pay-rules wizard UI (step schemas and `payWizardDefaults` / `payRulesFromWizard` exist in `@soma/validators`), member-facing pages for holiday elections and payout requests (the SQL functions exist), and a payout review list for payroll.
+## Documents, forms, custody and roles wizards
+
+Plan: `docs/superpowers/plans/2026-11-28-admin-wizards-docs-forms-custody.md`. Every admin page opens with an overview
+(`src/components/admin-overview.tsx`: what this is, what is set up, what to do next).
+
+| Wizard | Page | Saves through |
+|---|---|---|
+| Document library setup (folders → folder access → SOG numbering → acknowledgement rules) | `/admin/documents/setup` | `saveFolder` (as you go), `app.save_module_policy('documents', …)` |
+| Publish a document or SOG (upload → folder and details → version and effective date → readers → review) | `/admin/documents/publish` | `publishDocumentFromWizard`: `create_document`, `add_document_version`, `publish_document_version`, `assign_reading` in one transaction |
+| New form (purpose → questions with live preview → conditional questions → signature and approval → review) | `/admin/form-definitions/new-form` | `createFormFromWizard`: `save_form_definition` (+ `publish_form_definition`) |
+| Controlled-substance setup (locations → catalogue → counts → witness → seals → review) | `/admin/custody/setup` | existing custody forms (as you go), `app.save_module_policy('custody', …)` |
+| New role (name → capabilities in plain words → fine-tune → review) | `/admin/roles/new` | `saveRole` |
+
+- **Module policies** (`module_policies`, migration `20261128001000`): one row per department and module (`documents`,
+  `custody`), written only by `app.save_module_policy` (module manage permission, department-wide), version bumped on
+  every save, audited. Schemas: `documentPolicySchema`, `custodyPolicySchema` in `@soma/validators` (`admin-wizards.ts`);
+  loaders `src/server/module-policies.ts` fall back to defaults.
+- The **documents policy** drives the reminder job: `ack.remindBeforeDays` (0 = off, default 7) and
+  `ack.overdueEveryDays` (default 7). Its numbering scheme feeds "Use the next free number" (`nextDocNumber`).
+- **Reading audiences** may name ranks and shifts as well as stations and roles:
+  `{ org_unit_ids, role_ids, rank_ids, shift_ids }` or `{ all: true }` (`audienceFromStep`).
+- The **custody policy** is a record of the department's rules shown to members; it does not change the ledger or its
+  witness rules. The custody pages keep the TEST MODE notice.
+- **Capability groups** for the role wizard: `src/lib/capability-groups.ts`. A permission added later that is in no group
+  appears under "Other"; add it to a group when it has a plain-language home.
+
+Tests: `packages/db/tests/module-policies.test.ts`, `packages/validators/tests/admin-wizards.test.ts`,
+`apps/web/tests/capability-groups.test.ts`, `apps/web/e2e/admin-wizards-docs.spec.ts`.
+## Time sign-off (pay-period time sheets)
+
+Plan: `docs/superpowers/plans/2026-11-28-time-signoff.md`. Pages: `/timesheets` (my periods), `/timesheets/[start]`
+(guided sign-off), `/timesheets/approvals`, `/timesheets/board`, `/admin/time-signoff` and `/admin/time-signoff/setup`
+(wizard). Module `pay`. Migration `20261128000800_time_signoff.sql`.
+
+### What happens
+- **Member (guided, `timesheet.sign`):** from the last day of a pay period, a member opens the period and walks two steps:
+  each time record (start, stop, unit, position, pay code or leave type, worked or time off, hours) is marked **Hours
+  verified** or **Different hours** with the hours and a note; then they read the department's statement, tick to agree
+  and type their name. The records are re-read by `app.sign_time_sheet` at the moment of signing and stored as a snapshot
+  with the statement and approval chain in force.
+- **Records** are the pay calculation's inputs (`app.time_signoff_record_rows`): scheduled shifts (not kelly days), shifts
+  given up for approved leave, and active time entries, dated by local start day. The pay code comes from the group's
+  pay rules approved on the period's first day (`assignments.<type>.code` → `pay_codes.label`); leave shows its leave type.
+- **Approval chain (`timesheet.approve`):** up to 5 steps, each `covering` (a grant covering the member's station and
+  shift, same rule as time entries) or `department` (department-wide grant). Each step **approves**, **returns** with a
+  comment (the member is notified and signs again as a new submission), or **corrects** (approves with corrections: each
+  is a new `time_record_corrections` row holding the original record). Nobody approves their own sheet; one person never
+  takes two steps of the same submission. No steps = signing is final.
+- **Status board:** payroll (`pay.view`/`pay.manage`) and department-wide approvers see everyone with time in the period;
+  covering approvers see their members (`app.time_signoff_board`). Status is the view `time_sheet_status`
+  (`not_signed`, `pending`, `returned`, `approved`).
+- **Payroll close:** policy `close_mode` `off` / `warn` / `block` and `close_requires` `signed` / `approved`. Warn shows the
+  outstanding members on `/pay` and needs **Close anyway**; block hides the button and the database refuses the close
+  (trigger `time_signoff_close_guard` on `pay_period_closes`).
+- **Reminders:** worker job `time-signoff-reminders` (daily) works out pay periods that ended in the last 35 days from the
+  approved `default` pay rules and calls `app.send_time_signoff_reminders`, which reminds members with time who have not
+  signed (or were returned), every `reminder_every_days` from the period's last day, logged per day; closed periods are
+  skipped. The message says overdue after `deadline_days`.
+
+### Rules
+- Every table is append-only (`app.insert_only_guard`), audited, with no direct writes; the policy is versioned by
+  inserting a new row (the newest is in force). Signed submissions keep the statement and chain they were signed under.
+- Corrections do **not** change pay automatically: payroll applies them (void and re-record a time entry, or change the
+  roster). The approvals page and board show them.
+- Starter roles: `timesheet.sign` for working roles; `timesheet.approve` for company officers, shift commanders and chief
+  officers (appended in `packages/templates/src/roles.ts`). Existing departments add them under Admin → Roles.
+
+### Tests
+`packages/db/tests/time-signoff.test.ts`, `packages/validators/tests/timesheets.test.ts`,
+`apps/worker/tests/db/time-signoff-reminders.test.ts`.
+## CE renewal tracking
+
+Plan: `docs/superpowers/plans/2026-11-27-leave-audience-and-ce-renewal.md` §2, as built in
+`docs/superpowers/plans/2026-11-28-ce-renewal.md`. Pages: `/training/renewals`, `/training/renewals/[memberId]`
+(+ `/export?profile=&credential=&format=csv|pdf`), `/admin/training` (overview), `/admin/training/setup` (wizard).
+
+### Model (migration `20261128000600_ce_renewal.sql`)
+- **`ce_buckets`**: tenant-named components (e.g. National / Local / Individual) and topics (e.g. Airway). Names only.
+- **`ce_profiles`**: one key per renewal, many versions, attached to a **credential type**. `rules` jsonb:
+  `{totalHours, components:[{key,label,hours,topics:[{key,label,hours}]}], caps:[{format,maxHours}], overflow}`. Any
+  figure may be blank (null = unverified). Drafts are edited in place (`app.save_ce_profile_draft`); approval
+  (`app.approve_ce_profile`) needs every figure filled in **and a named source**, sets the effective date and ends the
+  earlier open version. Approved versions are frozen by a trigger; versions never overlap.
+- **`ce_course_credits`**: how a course counts (`profile_key` null = every profile; `hours` null = all attended hours).
+  Replacing archives the old lines. Courses gain `ce_course_number` and `delivery_format` (free-text code used by caps).
+- **`ce_allocation_overrides`**: append-only. `assign` / `exclude` / `auto` for one (enrollment, profile), with a reason.
+  Newest row wins. Department-wide `training.attendance.manage`; nobody overrides their own credit.
+- **No copy step.** Credit is read from `training_attendance_current` every time (`app.ce_class_credits`), so completing a
+  class applies it to every matching renewal, and corrections or cancellations flow through.
+- Reads are batched by member and scoped by `app.training_can_view_member`: `ce_renewal_credentials`,
+  `ce_class_credits`, `ce_planned_classes`, `ce_overrides`.
+
+### Evaluation (`packages/schedule-engine/src/ce-renewal.ts`)
+`ceRenewalStatus` is pure. Window = the member's current credential (issued to expires, inclusive; a renewal is a new
+row, so a fresh window). Oldest credits first; format caps; each hour used once per profile but counted in every
+profile; unknown components go to the overflow component; surplus beyond a component's minimum moves to overflow
+(newest untopiced hours first). Status: `met`, `on_track`, `due_soon` (90 days), `at_risk` (booked classes cannot cover
+what is left, within 180 days), `lapsed`. A blank figure marks the result unverified and never `met`.
+`pickCeProfileVersion` uses the approved version in effect on the expiry date, else the newest draft (shown as not
+approved). Glue and exports: `apps/web/src/server/training/ce-resolve.ts`; loaders `ce.ts`; PDF writer `src/server/pdf.ts`.
+
+### Who sees what
+Members: their own renewals. `training.compliance.view`: members in scope (unit or department), with filters by
+station, status and "expiring within N days". Configuration: department-wide `training.course.manage`.
+
+### Starter data
+`EXAMPLE_CE` in `packages/templates/src/training.ts`: buckets, and three draft profiles labelled **EXAMPLE … (unverified)**
+with every hour figure blank. No registry or state hour figure is in code or seed data.
+
+### Tests
+`packages/schedule-engine/tests/ce-renewal.test.ts`, `packages/db/tests/ce-renewal.test.ts`,
+`packages/validators/tests/ce.test.ts`, `packages/templates/tests/templates.test.ts`, `packages/db/tests/templates.test.ts`,
+`apps/web/tests/ce-resolve.test.ts`, `apps/web/tests/db/ce-renewals.test.ts`, `apps/web/e2e/training-renewals.spec.ts`.
+## CSV import (admin wizard)
+
+Plan: `docs/superpowers/plans/2026-11-28-csv-import-wizard.md`. Page: `/admin/import` (Admin → People → Import); one import:
+`/admin/import/<id>` (progress, rows, report, undo).
+
+### Steps
+1. **What to import**: members, credentials, training courses or inventory items (only targets whose module is on and whose
+   permission the caller holds).
+2. **Upload**: a CSV parsed on the server (`decodeCsv` / `parseCsv` in `@soma/importers`): at most 2 MB, 5000 rows, 100
+   columns, 2000 characters per cell; binary files refused; UTF-8 with a Windows-1252 fallback. Stored as a **draft**
+   (`app.create_import_draft`), cells as uploaded.
+3. **Match the columns**: suggested from the headings (field key, label and aliases, ignoring case and punctuation). Choices
+   can be saved as a named template (`app.save_import_template`; same name replaces) and reused.
+4. **Check every row** with the target's validator, which uses the app's own zod schemas (`memberSchema`,
+   `memberCredentialRowSchema`, `trainingCourseSchema`, `itemSchema`); problems are listed per row and cell. A key repeated
+   within the file (same employee number, SKU…) is refused. Rows with problems are skipped only after ticking a box.
+5. **Dry run**: create / update / skip / cannot-import counts, read-only.
+6. **Commit**: the server validates and plans again, stores the plan (`app.queue_import_batch`, idempotent) and queues the
+   worker job `csv-import`. The batch page refreshes until it finishes and offers the per-row **report** (CSV; the original
+   cells plus result, details and record id; formulas defused with `csvCell`).
+7. **Undo** (`app.request_import_undo`, job `csv-import-undo`): created members are marked separated (unless they have signed
+   in), credentials revoked, courses archived (`app.archive_training_course`), items archived; updates are reversed only when
+   the record still has the imported values. Nothing is ever deleted.
+
+### Rules
+- **Blank cells never erase** a stored value; on create, defaults apply (employment type `other`, item category `medical`,
+  unit `each`, minimum attendance 100 %). Dates: `YYYY-MM-DD` or `M/D/YYYY`; impossible dates are refused.
+- Matching: members by employee number, else email (both given and pointing at different members = error); credentials by
+  member (employee number or email) + type + issue date (same = skip; a different date is a renewal); courses by key (made
+  from the name when there is no key column); items by SKU, else name.
+- **Writes run as the user**: the worker opens one transaction per row with the importer's claims and `role authenticated`,
+  checks the target's permission department-wide (`app.has_permission_dept`), then writes through the same statements and SQL
+  functions as the admin pages (RLS, scope checks and the audit trigger apply; the audit reason is `CSV import: <file>`). The
+  row's result is recorded in the same transaction, so retries never apply a row twice. If the user loses the permission,
+  the rest of the batch fails with a message.
+- Tables `import_templates`, `import_batches`, `import_rows`: readable by holders of the batch's target permission; no direct
+  writes; batches and templates audited (`import_rows` is itself the per-row log).
+- Credentials also need `credentials.view` (finding an already recorded credential reads `member_credentials`).
+
+### Add a target
+Write `packages/importers/src/targets/<name>.ts` implementing `ImportTarget` (fields with aliases, `permission`, `module`,
+`loadRefs`, `validate` with the app's zod schema, `fileKeys`, `plan`, `write`, `undo`), append it to `IMPORT_TARGETS` in
+`registry.ts`, add validation tests to `packages/importers/tests/targets.test.ts` and a job test to
+`apps/worker/tests/db/csv-import.test.ts`. The wizard, tables and jobs are generic. If the nav item's `anyOf` in
+`admin-registry.ts` does not yet cover the new permission, append it.
+
+### Tests
+`packages/importers/tests/{csv,targets}.test.ts`, `packages/db/tests/csv-import.test.ts`,
+`apps/worker/tests/db/csv-import.test.ts`, `apps/web/e2e/admin-import.spec.ts`.
+## Inventory depth: cabinets, kits, schedules and maintenance
+
+Plan: `docs/superpowers/plans/2026-11-28-inventory-depth.md`. Migration `20261128000700_inventory_depth.sql`. Everything is
+department data entered through wizards: **Inventory setup** (`/admin/inventory/setup`), **Asset setup**
+(`/admin/assets/setup`) and **Checklist setup** (`/admin/checklists/setup`). The admin pages `/admin/inventory`,
+`/admin/assets` and `/admin/checklists` are overviews with archive/restore and a link to their wizard.
+
+- **Unit types are asset types.** A cabinet type lists items with a PAR; `unit_type_cabinets` says which cabinets a unit
+  type carries. A unit inspection (`/checks/unit/[assetId]`) counts each cabinet (on hand, expiry, lot) with
+  `app.record_cabinet_check`; lines below PAR open one supply request for the difference.
+- **Kits**: kit types with contents and PAR and the flags track-by-ID, sealed and inspect. Kits sit on a unit, with a
+  person, or in stock (`/inventory/kits`). `app.verify_kit` records presence (a sealed kit's seal must match);
+  `app.inspect_kit` counts the contents and records the new seal.
+- **Supply requests** (`/inventory`): open → filled or cancelled (`app.close_supply_request`, cancel needs a reason).
+  Filling does not move stock. The **reorder list** is `reorder_needed`: par levels where on hand ≤ `min`; order up to `par`.
+- **Multiple-choice checklist items**: `kind: 'choice'` with 2–20 options, each `pass | warn | fail`, optionally
+  `requires_comment`. Answers are `{ choice, comment }`; warnings are counted in `checklist_completions.warn_count`.
+  The builder in `checks/builder.tsx` sends the items as JSON; the old text format still parses.
+- **Checklist schedules** per unit type: daily, weekly on a weekday, or on demand, for chosen asset statuses. The view
+  `checklist_due` lists, per unit, whether the current period has a completion (department time zone).
+- **Maintenance**: maintenance types; schedules per asset type every N days after it was last done (or since in
+  service) or every year on a date. `app.record_maintenance` writes an asset `maintenance` event; `maintenance_due` gives
+  `overdue | due (30 days) | ok`.
+- Counts, count lines, kit events and supply request lines are append-only. No new permissions: configuration needs the
+  department-wide manage permission of its area; counts need `inventory.check.perform` at the unit.
+
+Tests: `packages/db/tests/inventory-depth.test.ts`, `packages/validators/tests/inventory-depth.test.ts`,
+`apps/web/e2e/inventory-depth.spec.ts`.

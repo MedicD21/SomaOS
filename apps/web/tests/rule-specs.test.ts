@@ -11,6 +11,14 @@ const FULL_PAY = (() => {
     doc = setAt(doc, `assignments.${t}.countsTowardFlsa`, true);
     doc = setAt(doc, `assignments.${t}.minimumHours`, 1);
   }
+  doc = setAt(doc, 'compTime.useMultiplier', 1.5);
+  doc = setAt(doc, 'compTime.useByDays', 180);
+  doc = setAt(doc, 'compTime.cap', 160);
+  doc = setAt(doc, 'compTime.payoutCode', 'ot');
+  doc = setAt(doc, 'leaveOvertime', { vacation: { mode: 'scheduled_only', overtimePortionCode: 'ot' } });
+  doc = setAt(doc, 'adders', [{ key: 'a', label: 'A', code: 'reg', amountPerHour: 1, workTypes: ['acting'], minConsecutiveHours: 6, ranks: ['lt'], roles: ['fto'], includeInOvertimeRate: true }]);
+  doc = setAt(doc, 'supplements', [{ key: 's', label: 'S', code: 'reg', credentialType: 'cc', amountPerYear: 100, installments: 26 }]);
+  doc = setAt(doc, 'holidays', { payCode: 'reg', defaultElection: 'pay', compFactor: 1, electionWindow: { kind: 'days', days: 10 } });
   return doc;
 })();
 
@@ -18,14 +26,16 @@ const FULL_ACCRUAL: Record<string, unknown> = {
   period: { kind: 'fixed_days', days: 14, anchor: '2026-01-01' },
   tiers: [
     { fromYears: 0, earn: { method: 'per_period', hours: 8 } },
-    { fromYears: 5, earn: { method: 'per_hours_worked', perHours: 40, earnHours: 1 } },
+    { fromYears: 5, earn: { method: 'per_hours_worked', perHours: 40, earnHours: 1, basis: 'paid_status' } },
+    { fromYears: 10, earn: { method: 'annual_front_load', hours: 96, on: '07-01' } },
   ],
   cap: 240,
   waitingPeriodDays: 30,
   prorateFirstPeriod: true,
   fractionByEmploymentType: { career_part_time: 0.5 },
   negativeAllowed: false,
-  carryover: { max: 240, resetOn: '01-01' },
+  anniversaryGrants: [{ years: 1, hours: 80 }],
+  carryover: { max: 240, resetOn: '01-01', maxAgeYears: 3, ageExpiryNeedsApproval: true },
 };
 
 const CASES = [
